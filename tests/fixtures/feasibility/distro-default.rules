@@ -1,0 +1,6 @@
+# The audit.rules many distributions ship: buffer and failure settings, and no
+# rules at all. Every Sigma rule that needs a kernel record is dead here.
+-D
+-b 8192
+-f 1
+--backlog_wait_time 60000

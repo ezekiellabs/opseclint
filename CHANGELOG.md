@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Detection feasibility (`--feasibility`).** Given a Sigma ruleset and a
+  host's auditd configuration (`--audit-rules`, a file or a `rules.d`
+  directory), report which rules can never fire there because the config never
+  produces the record types, syscalls, or audit keys they need. Four verdicts:
+  `DEAD` (provable, cited to the config line where one is responsible), `LIVE`,
+  `UNKNOWN` (only filtered collection could feed it), `NOT-ANALYZED`. Text
+  report grouped by cause, `--json`, and `--ci` to fail on any dead rule.
+  Against the pinned SigmaHQ ruleset, a stock distribution `audit.rules`
+  leaves 49 of its 53 auditd rules dead, and Neo23x0's widely used config
+  leaves one dead ("Suspicious C2 Activities" keys on `susp_activity`, which
+  the current config no longer sets).
+- **`opseclint_core::feasibility`**: the analysis as a library. A rule loader
+  that keeps every rule (including untagged ones, which the technique index
+  sets aside) with its full `logsource`, the auditd config model, and the
+  condition-level engine. `DetectionRule::referenced_fields` is now public.
+
 ### Changed
 
 - **Technique ids follow ATT&CK v20.** v19 split Defense Evasion into Stealth
