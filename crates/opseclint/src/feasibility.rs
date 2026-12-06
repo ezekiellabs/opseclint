@@ -333,8 +333,11 @@ mod tests {
     use super::*;
     use opseclint_core::feasibility::load_rules;
 
-    fn fixture_rules() -> RuleSet {
-        let dir = std::env::temp_dir().join(format!("opseclint-feas-{}", std::process::id()));
+    /// `name` keeps each test in its own directory: tests run in parallel, and
+    /// a shared one is removed by whichever test finishes first.
+    fn fixture_rules(name: &str) -> RuleSet {
+        let dir =
+            std::env::temp_dir().join(format!("opseclint-feas-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("a.yml"),
@@ -355,7 +358,7 @@ mod tests {
 
     #[test]
     fn text_report_leads_with_the_floor_and_groups_by_cause() {
-        let set = fixture_rules();
+        let set = fixture_rules("text");
         let cfg = AuditConfig::parse("audit.rules", "-D\n-w /etc/passwd -p wa\n");
         let results = assess(&cfg, &set);
         let text = render("linux-auditd", &cfg, &set, &results, false);
@@ -374,7 +377,7 @@ mod tests {
 
     #[test]
     fn json_report_lists_every_rule_with_its_verdict() {
-        let set = fixture_rules();
+        let set = fixture_rules("json");
         let cfg = AuditConfig::parse("audit.rules", "-a always,exit -S execve\n");
         let results = assess(&cfg, &set);
         let v: serde_json::Value =
