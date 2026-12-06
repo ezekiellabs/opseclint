@@ -174,6 +174,7 @@ opseclint script.sh --check-rule r.yml    # does this Sigma rule fire on each li
 opseclint script.sh --sigma ./sigma --coverage-gaps   # which actions no rule catches
 opseclint script.sh --scaffold       # starter Sigma rule(s) per action (YAML)
 opseclint --sigma ./sigma --verify-detections --platform windows   # do the KB's Sigma claims fire?
+opseclint --feasibility --sigma ./sigma --audit-rules /etc/audit/rules.d   # which rules can never fire here?
 opseclint script.sh --ci --threshold 70   # exit 1 if loudest action >= 70
 
 opseclint --telemetry events.json --platform windows-sysmon   # ingest real Sysmon telemetry
@@ -330,6 +331,44 @@ summary  1 gap(s), 10 covered, 3 indeterminate, 2 no-rules
 `INDET` = a matching rule needs a field a static analyzer can't see; `NO-RULES`
 = the ruleset has nothing for that technique. With `--ci`, the run exits
 non-zero when any gap is found.
+
+### Detection feasibility (`--feasibility`)
+
+The question one layer down from "what would a defender see?": given a ruleset
+and the host's actual auditd configuration, which rules are **dead on arrival**,
+because the sensor never produces the records they key on?
+
+```console
+$ opseclint --feasibility --sigma sigma/rules --audit-rules /etc/audit/audit.rules
+At least 49 of 53 auditd rule(s) can never fire with this config.
+  DEAD 49  LIVE 0  UNKNOWN 4
+
+DEAD · provably cannot fire — what the config never produces
+    31  no audit rule produces EXECVE records (needs an execve/execveat syscall rule or a -p x watch)
+    11  no audit rule produces PATH records
+    10  no audit rule produces SYSCALL records
+```
+
+That is a stock distribution `audit.rules`, with no rules in it, against the
+pinned SigmaHQ ruleset. Each rule gets one of four verdicts:
+
+- `DEAD`: provably cannot fire. Every path through its `condition:` needs a
+  record type, syscall, or audit key the config never produces, or one an
+  `exclude` / `never` rule drops (cited by file and line).
+- `LIVE`: the records it needs are collected without filtering. It *can*
+  fire, not that it will.
+- `UNKNOWN`: only filtered collection could feed it, such as an `auid`
+  filter, a path watch, or a user-space record type.
+- `NOT-ANALYZED`: its log source is not something an auditd config describes
+  (`process_creation`, `file_event`, …), or it is a correlation or filter rule.
+
+`DEAD` is a floor: anything the analysis cannot prove lands in `UNKNOWN`. The
+condition is evaluated, not just the field list, so `selection_a or
+selection_b` stays live when only one branch is dead, and `not filter` with a
+dead filter is always true. auditd's first-match ordering, `-A`, `-D`,
+`-a never,task` and `-e 0` are honored. `--json` lists every rule; with `--ci`
+the run exits non-zero when any rule is `DEAD`. See the
+[design note](docs/design/detection-feasibility.md).
 
 ### Coverage diff (`--diff`)
 
@@ -545,6 +584,7 @@ opseclint examples/macos-postex.sh    --platform macos-es        # keychain, Gat
 - [`opseclint-mcp`](crates/opseclint-mcp): an MCP server over the same knowledge base, designed so an agent cannot silently turn an `INDETERMINATE` into a claim of stealth
 - [Sigma rule-logic evaluator](docs/design/rule-logic-evaluator.md): three-valued `FIRES` / `NO-FIRE` / `INDETERMINATE`, via `--check-rule`
 - `--coverage-gaps`: flag actions whose techniques have rules but where none fire
+- [Detection feasibility](docs/design/detection-feasibility.md): which Sigma rules can never fire given a host's auditd config, via `--feasibility`
 - macOS/Endpoint Security KB at breadth parity with Linux/Windows (66 entries)
 - Sigma's auditd rules answered with auditd's own records: `SYSCALL`, `EXECVE`
   and one `PATH` per file touched, synthesized from a command line and asked
@@ -592,6 +632,10 @@ Honest about what isn't done yet:
   the `sysinfo` a rule asks after. `key` is the tag on the host's own audit
   rule. Guessing any of the three would refute rules that really do fire;
   recorded telemetry resolves the first two.
+- **`--feasibility` reads auditd configs only.** Sysmon and ESF configs are
+  next. Until a config says how process creation is collected, Linux
+  `process_creation` rules read `NOT-ANALYZED` even when auditd's execve
+  records feed them through a SIEM mapping.
 - **`registry` event matching is Windows-only in practice.** The class is
   platform-general and the `event` axis now works on all three formats, but
   only Sysmon reports a registry event — no auditd or ESF equivalent exists to

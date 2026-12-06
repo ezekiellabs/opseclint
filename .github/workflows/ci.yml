@@ -157,6 +157,24 @@ jobs:
             exit 1
           fi
 
+      - name: Detection feasibility against the pinned SigmaHQ ruleset
+        # A smoke test, not a baseline: an auditd config with no rules must
+        # leave some auditd rules provably dead and none live, and an execve
+        # rule must bring some to life. Exact counts move with the pin.
+        run: |
+          set -euo pipefail
+          run() {
+            ./target/release/opseclint --feasibility --sigma sigma-rules/rules \
+              --audit-rules "tests/fixtures/feasibility/$1.rules" --json
+          }
+          bare=$(run distro-default)
+          execve=$(run execve)
+          echo "$bare" | jq '.summary'
+          echo "$execve" | jq '.summary'
+          test "$(echo "$bare" | jq '.summary.dead')" -gt 0
+          test "$(echo "$bare" | jq '.summary.live')" -eq 0
+          test "$(echo "$execve" | jq '.summary.live')" -gt 0
+
   verify-detections:
     name: verify detections
     runs-on: ubuntu-latest

@@ -13,6 +13,7 @@
 
 mod coverage;
 mod diff;
+mod feasibility;
 mod navigator;
 mod report;
 mod sarif;
@@ -180,6 +181,31 @@ struct Cli {
         help_heading = "Modes"
     )]
     verify_detections: bool,
+
+    /// Detection feasibility: which rules in --sigma can never fire given what
+    /// the host collects (--audit-rules). Each rule is DEAD (provably cannot
+    /// fire), LIVE (the records it needs are collected unfiltered), UNKNOWN
+    /// (only filtered collection could feed it), or NOT-ANALYZED (its log
+    /// source is not described by the config). auditd only, so it needs
+    /// --platform linux-auditd. Honors --json; with --ci, fails when any rule
+    /// is DEAD.
+    #[arg(
+        long,
+        requires_all = ["sigma", "audit_rules"],
+        conflicts_with_all = ["sarif", "navigator", "coverage_gaps", "check_rule", "scaffold", "verify_detections", "diff", "telemetry"],
+        help_heading = "Modes"
+    )]
+    feasibility: bool,
+
+    /// An auditd rules file (`audit.rules`) or a `rules.d` directory, whose
+    /// `*.rules` files are read in name order, for --feasibility.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "feasibility",
+        help_heading = "Modes"
+    )]
+    audit_rules: Option<String>,
 
     /// Compare this run against a previously saved --json report and show the
     /// coverage delta. On its own, diffs findings (added / removed / changed);
@@ -384,8 +410,69 @@ fn run_verify(cli: &Cli) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `--feasibility`: assess every rule in --sigma against --audit-rules.
+fn run_feasibility(cli: &Cli) -> ExitCode {
+    if cli.platform != kb::Platform::LinuxAuditd {
+        eprintln!(
+            "opseclint: --feasibility models auditd only so far; use --platform linux-auditd"
+        );
+        return ExitCode::from(2);
+    }
+    let rules_path = cli
+        .audit_rules
+        .as_deref()
+        .expect("clap requires --audit-rules");
+    let cfg = match opseclint_core::feasibility::auditd::AuditConfig::load(std::path::Path::new(
+        rules_path,
+    )) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("opseclint: could not read audit rules '{rules_path}': {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let dir = cli.sigma.as_deref().expect("clap requires --sigma");
+    let set = match opseclint_core::feasibility::load_rules(
+        std::path::Path::new(dir),
+        cli.platform.sigma_product(),
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("opseclint: could not read sigma dir '{dir}': {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let results = feasibility::assess(&cfg, &set);
+    let platform = "linux-auditd";
+    if cli.json {
+        println!(
+            "{}",
+            feasibility::render_json(platform, &cfg, &set, &results)
+        );
+    } else {
+        let color = !cli.no_color && std::io::stdout().is_terminal();
+        print!(
+            "{}",
+            feasibility::render(platform, &cfg, &set, &results, color)
+        );
+    }
+    let dead = feasibility::dead_count(&results);
+    if cli.ci && dead > 0 {
+        if !cli.json {
+            eprintln!("\nopseclint: CI gate failed — {dead} rule(s) can never fire");
+        }
+        return ExitCode::from(1);
+    }
+    ExitCode::SUCCESS
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
+
+    // --feasibility reads a ruleset and a sensor config; no command input.
+    if cli.feasibility {
+        return run_feasibility(&cli);
+    }
 
     // --verify-detections audits the knowledge base itself; it needs no input,
     // so handle it before the no-input banner would otherwise short-circuit.
