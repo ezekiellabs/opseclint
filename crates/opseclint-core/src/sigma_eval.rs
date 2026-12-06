@@ -26,7 +26,7 @@ use crate::parser::Command;
 
 /// Kleene three-valued truth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ternary {
+pub(crate) enum Ternary {
     True,
     False,
     Unknown,
@@ -700,7 +700,7 @@ pub fn parse_rule(yaml: &str) -> Option<DetectionRule> {
 }
 
 /// Parse an already-deserialized Sigma rule document into a [`DetectionRule`].
-fn parse_rule_value(doc: &Value) -> Option<DetectionRule> {
+pub(crate) fn parse_rule_value(doc: &Value) -> Option<DetectionRule> {
     let det = doc.get("detection")?.as_mapping()?;
 
     let mut searches = HashMap::new();
@@ -1449,6 +1449,145 @@ fn eval_cond(cond: &Cond, searches: &HashMap<String, Search>, event: &Event) -> 
                 .filter_map(|id| searches.get(*id))
                 .map(|s| eval_search(s, event))
                 .collect();
+            match n {
+                None => and_all(terns),
+                Some(k) => {
+                    let t = terns.iter().filter(|x| **x == Ternary::True).count();
+                    let u = terns.iter().filter(|x| **x == Ternary::Unknown).count();
+                    if t >= *k {
+                        Ternary::True
+                    } else if t + u >= *k {
+                        Ternary::Unknown
+                    } else {
+                        Ternary::False
+                    }
+                }
+            }
+        }
+    }
+}
+
+// --- structural views, for analyses that are not about one event ----------
+
+/// One `field|mods: values` clause, reduced to what a collection-feasibility
+/// analysis can use: the field, and the values it accepts as lowercase globs.
+///
+/// `patterns` is `None` when the clause cannot be turned into globs — a regex,
+/// a CIDR, an unsupported modifier, a `null` (field-absent) match, or `|all`
+/// over several values. `None` means *unconstrained*: a caller proving that a
+/// rule can never fire must treat it as "could match anything", which keeps
+/// that proof sound.
+pub(crate) struct ClauseView<'a> {
+    pub field: &'a str,
+    pub patterns: Option<Vec<String>>,
+}
+
+/// A search, as the conjunctions it is made of.
+pub(crate) enum SearchView<'a> {
+    /// OR across the outer list, AND within each inner list. A plain map is
+    /// one group; a list of maps is several.
+    Groups(Vec<Vec<ClauseView<'a>>>),
+    /// A keyword search: matched against the whole record, not a named field.
+    Keywords,
+}
+
+fn clause_view(f: &FieldMatch) -> ClauseView<'_> {
+    let globs = || -> Option<Vec<String>> {
+        if !f.supported() || f.needles.is_empty() || (f.all && f.values.len() > 1) {
+            return None;
+        }
+        let wrap: fn(&str) -> String = match f.op {
+            MatchOp::Glob => |v| v.to_string(),
+            MatchOp::Contains => |v| format!("*{v}*"),
+            MatchOp::StartsWith => |v| format!("{v}*"),
+            MatchOp::EndsWith => |v| format!("*{v}"),
+            MatchOp::Re(_) | MatchOp::Cidr(_) => return None,
+        };
+        Some(
+            f.needles
+                .iter()
+                .flatten()
+                .map(|v| wrap(&v.to_lowercase()))
+                .collect(),
+        )
+    };
+    ClauseView {
+        field: &f.field,
+        patterns: globs(),
+    }
+}
+
+fn search_view(s: &Search) -> SearchView<'_> {
+    match s {
+        Search::Fields(fms) => SearchView::Groups(vec![fms.iter().map(clause_view).collect()]),
+        Search::OneOfMaps(groups) => SearchView::Groups(
+            groups
+                .iter()
+                .map(|g| g.iter().map(clause_view).collect())
+                .collect(),
+        ),
+        Search::Keywords { .. } => SearchView::Keywords,
+    }
+}
+
+/// Whether `text` (already lowercase) matches the lowercase glob `pat`.
+pub(crate) fn glob(text: &str, pat: &str) -> bool {
+    glob_match(text, pat)
+}
+
+impl DetectionRule {
+    /// Every field the rule's searches name, across all of them.
+    ///
+    /// A keyword search is reported as `CommandLine`, because that is the
+    /// field keywords are matched against when evaluating a command line. The
+    /// set says what the rule *mentions*, not which fields a firing needs —
+    /// a field that only appears under a `not` is in it too.
+    pub fn referenced_fields(&self) -> HashSet<String> {
+        referenced_fields(self)
+    }
+
+    /// Each search by name, as a structural view.
+    pub(crate) fn search_views(&self) -> Vec<(&str, SearchView<'_>)> {
+        self.searches
+            .iter()
+            .map(|(k, s)| (k.as_str(), search_view(s)))
+            .collect()
+    }
+
+    /// Evaluate the condition with each search's truth value supplied by
+    /// `search` (by name), using the same Kleene logic and quantifier rules as
+    /// event evaluation. A name the condition references but the rule does not
+    /// define is `Unknown`.
+    pub(crate) fn eval_condition_by(&self, search: &dyn Fn(&str) -> Ternary) -> Ternary {
+        eval_cond_by(&self.condition, &self.searches, search)
+    }
+}
+
+fn eval_cond_by(
+    cond: &Cond,
+    searches: &HashMap<String, Search>,
+    search: &dyn Fn(&str) -> Ternary,
+) -> Ternary {
+    let one = |name: &str| {
+        if searches.contains_key(name) {
+            search(name)
+        } else {
+            Ternary::Unknown
+        }
+    };
+    match cond {
+        Cond::Id(name) => one(name),
+        Cond::Not(c) => not_(eval_cond_by(c, searches, search)),
+        Cond::And(a, b) => and_all([
+            eval_cond_by(a, searches, search),
+            eval_cond_by(b, searches, search),
+        ]),
+        Cond::Or(a, b) => or_all([
+            eval_cond_by(a, searches, search),
+            eval_cond_by(b, searches, search),
+        ]),
+        Cond::Quant { n, pat } => {
+            let terns: Vec<Ternary> = matching_ids(pat, searches).into_iter().map(one).collect();
             match n {
                 None => and_all(terns),
                 Some(k) => {

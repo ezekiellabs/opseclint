@@ -58,6 +58,7 @@ no I/O and the crate has no runtime data dependency.
 | `sigma_eval` | Evaluates a Sigma rule's `detection:`/`condition:` logic, three-valued         |
 | `telemetry`  | Ingests recorded Sysmon / auditd / ESF events back into the same `Report`      |
 | `edr`        | Maps native telemetry to the sensor events CrowdStrike / Defender / S1 / Elastic surface |
+| `feasibility` | Which rules in a ruleset can never fire given a sensor config (auditd today): `DEAD` / `LIVE` / `UNKNOWN` / `NOT-ANALYZED` |
 
 ## Uncertainty is a value, not an absence
 
