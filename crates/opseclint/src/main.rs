@@ -183,15 +183,14 @@ struct Cli {
     verify_detections: bool,
 
     /// Detection feasibility: which rules in --sigma can never fire given what
-    /// the host collects (--audit-rules). Each rule is DEAD (provably cannot
-    /// fire), LIVE (the records it needs are collected unfiltered), UNKNOWN
-    /// (only filtered collection could feed it), or NOT-ANALYZED (its log
-    /// source is not described by the config). auditd only, so it needs
-    /// --platform linux-auditd. Honors --json; with --ci, fails when any rule
-    /// is DEAD.
+    /// the host collects (--audit-rules for auditd, --sysmon-config for
+    /// Sysmon). Each rule is DEAD (provably cannot fire), LIVE (the records it
+    /// needs are collected unfiltered), UNKNOWN (only filtered collection could
+    /// feed it), or NOT-ANALYZED (its log source is not described by the
+    /// config). Honors --json; with --ci, fails when any rule is DEAD.
     #[arg(
         long,
-        requires_all = ["sigma", "audit_rules"],
+        requires = "sigma",
         conflicts_with_all = ["sarif", "navigator", "coverage_gaps", "check_rule", "scaffold", "verify_detections", "diff", "telemetry"],
         help_heading = "Modes"
     )]
@@ -206,6 +205,17 @@ struct Cli {
         help_heading = "Modes"
     )]
     audit_rules: Option<String>,
+
+    /// A Sysmon configuration XML, for --feasibility against the Windows
+    /// rules in --sigma. Implies --platform windows-sysmon.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires = "feasibility",
+        conflicts_with = "audit_rules",
+        help_heading = "Modes"
+    )]
+    sysmon_config: Option<String>,
 
     /// Compare this run against a previously saved --json report and show the
     /// coverage delta. On its own, diffs findings (added / removed / changed);
@@ -410,50 +420,63 @@ fn run_verify(cli: &Cli) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `--feasibility`: assess every rule in --sigma against --audit-rules.
+/// `--feasibility`: assess every rule in --sigma against --audit-rules or
+/// --sysmon-config.
 fn run_feasibility(cli: &Cli) -> ExitCode {
-    if cli.platform != kb::Platform::LinuxAuditd {
-        eprintln!(
-            "opseclint: --feasibility models auditd only so far; use --platform linux-auditd"
-        );
-        return ExitCode::from(2);
-    }
-    let rules_path = cli
-        .audit_rules
-        .as_deref()
-        .expect("clap requires --audit-rules");
-    let cfg = match opseclint_core::feasibility::auditd::AuditConfig::load(std::path::Path::new(
-        rules_path,
-    )) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("opseclint: could not read audit rules '{rules_path}': {e}");
+    use opseclint_core::feasibility::{Collection, auditd::AuditConfig, sysmon::SysmonConfig};
+    let (cfg, platform, product): (Box<dyn Collection>, &str, &str) = if let Some(path) =
+        cli.sysmon_config.as_deref()
+    {
+        if cli.platform == kb::Platform::MacosEs {
+            eprintln!("opseclint: --sysmon-config reads Windows rules; drop --platform macos-es");
             return ExitCode::from(2);
         }
+        match SysmonConfig::load(std::path::Path::new(path)) {
+            Ok(c) => (Box::new(c), "windows-sysmon", "windows"),
+            Err(e) => {
+                eprintln!("opseclint: could not read Sysmon config '{path}': {e}");
+                return ExitCode::from(2);
+            }
+        }
+    } else if let Some(path) = cli.audit_rules.as_deref() {
+        if cli.platform != kb::Platform::LinuxAuditd {
+            eprintln!(
+                "opseclint: --audit-rules describes a Linux host; use --platform linux-auditd"
+            );
+            return ExitCode::from(2);
+        }
+        match AuditConfig::load(std::path::Path::new(path)) {
+            Ok(c) => (Box::new(c), "linux-auditd", "linux"),
+            Err(e) => {
+                eprintln!("opseclint: could not read audit rules '{path}': {e}");
+                return ExitCode::from(2);
+            }
+        }
+    } else {
+        eprintln!(
+            "opseclint: --feasibility needs a sensor config: --audit-rules PATH or --sysmon-config PATH"
+        );
+        return ExitCode::from(2);
     };
     let dir = cli.sigma.as_deref().expect("clap requires --sigma");
-    let set = match opseclint_core::feasibility::load_rules(
-        std::path::Path::new(dir),
-        cli.platform.sigma_product(),
-    ) {
+    let set = match opseclint_core::feasibility::load_rules(std::path::Path::new(dir), product) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("opseclint: could not read sigma dir '{dir}': {e}");
             return ExitCode::from(2);
         }
     };
-    let results = feasibility::assess(&cfg, &set);
-    let platform = "linux-auditd";
+    let results = feasibility::assess(cfg.as_ref(), &set);
     if cli.json {
         println!(
             "{}",
-            feasibility::render_json(platform, &cfg, &set, &results)
+            feasibility::render_json(platform, cfg.as_ref(), &set, &results)
         );
     } else {
         let color = !cli.no_color && std::io::stdout().is_terminal();
         print!(
             "{}",
-            feasibility::render(platform, &cfg, &set, &results, color)
+            feasibility::render(platform, cfg.as_ref(), &set, &results, color)
         );
     }
     let dead = feasibility::dead_count(&results);

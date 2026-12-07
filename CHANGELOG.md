@@ -19,10 +19,23 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   leaves 49 of its 53 auditd rules dead, and Neo23x0's widely used config
   leaves one dead ("Suspicious C2 Activities" keys on `susp_activity`, which
   the current config no longer sets).
+- **Detection feasibility for Sysmon (`--feasibility --sysmon-config`).**
+  Given a Sysmon configuration XML, report which Windows Sigma rules it can
+  never feed: an event type switched off by an empty include filter, a
+  search no include rule can match, or one an exclude rule drops outright,
+  each cited to the config line. Models `onmatch` include/exclude (exclude
+  wins), `RuleGroup` and `Rule` `groupRelation`, and Sysmon's condition list,
+  comparing rule content against filter content with conservative glob
+  containment and disjointness. Event types the config does not mention read
+  `UNKNOWN`. Against the pinned SigmaHQ ruleset, SwiftOnSecurity's config
+  leaves at least 128 of 1,864 Sysmon-fed rules dead (100 of them because it
+  turns `ImageLoad` off) and Neo23x0's leaves at least 9, among them "DNS
+  Query Request By QuickAssist.EXE", whose query name falls under the
+  config's `.microsoft.com` exclusion.
 - **`opseclint_core::feasibility`**: the analysis as a library. A rule loader
   that keeps every rule (including untagged ones, which the technique index
-  sets aside) with its full `logsource`, the auditd config model, and the
-  condition-level engine. `DetectionRule::referenced_fields` is now public.
+  sets aside) with its full `logsource`, the auditd and Sysmon config
+  models behind a `Collection` trait, and the condition-level engine. `DetectionRule::referenced_fields` is now public.
 
 ### Changed
 

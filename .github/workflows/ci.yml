@@ -160,7 +160,8 @@ jobs:
       - name: Detection feasibility against the pinned SigmaHQ ruleset
         # A smoke test, not a baseline: an auditd config with no rules must
         # leave some auditd rules provably dead and none live, and an execve
-        # rule must bring some to life. Exact counts move with the pin.
+        # rule must bring some to life. Likewise for Sysmon, below. Exact
+        # counts move with the pin.
         run: |
           set -euo pipefail
           run() {
@@ -174,6 +175,21 @@ jobs:
           test "$(echo "$bare" | jq '.summary.dead')" -gt 0
           test "$(echo "$bare" | jq '.summary.live')" -eq 0
           test "$(echo "$execve" | jq '.summary.live')" -gt 0
+          sysmon() {
+            ./target/release/opseclint --feasibility --sigma sigma-rules/rules \
+              --sysmon-config "tests/fixtures/feasibility/$1.xml" --json
+          }
+          nothing=$(sysmon sysmon-log-nothing)
+          everything=$(sysmon sysmon-log-everything)
+          echo "$nothing" | jq '.summary'
+          echo "$everything" | jq '.summary'
+          # Empty include filters log nothing filterable: some rules dead.
+          # Empty exclude filters log everything: none dead. Every event type
+          # is mentioned in both, so nothing is left unknown.
+          test "$(echo "$nothing" | jq '.summary.dead')" -gt 0
+          test "$(echo "$nothing" | jq '.summary.unknown')" -eq 0
+          test "$(echo "$everything" | jq '.summary.dead')" -eq 0
+          test "$(echo "$everything" | jq '.summary.live')" -gt 0
 
   verify-detections:
     name: verify detections
