@@ -25,9 +25,11 @@
 //! doubtful case lands in `Unknown`. Read the dead count as "at least this
 //! many", never "exactly this many". See `docs/design/detection-feasibility.md`.
 //!
-//! Only auditd is modeled today ([`auditd`]).
+//! Two collection models: auditd ([`auditd`]) and Sysmon ([`sysmon`]). Both
+//! implement [`Collection`], which is what a report renders.
 
 pub mod auditd;
+pub mod sysmon;
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -417,5 +419,71 @@ impl Summary {
             }
         }
         s
+    }
+}
+
+/// A description of what a host collects, put to a ruleset.
+pub trait Collection {
+    /// Short name of the sensor (`auditd`, `sysmon`).
+    fn kind(&self) -> &'static str;
+    /// The config files read, in order.
+    fn files(&self) -> &[String];
+    /// How many collection rules the config holds.
+    fn rule_count(&self) -> usize;
+    /// Config lines that could not be understood. Never used as evidence.
+    fn warnings(&self) -> &[(Citation, String)];
+    /// Filters that drop a slice of events this analysis does not compare
+    /// against rule content. They never change a verdict.
+    fn unmodeled_filters(&self) -> Vec<&Citation>;
+    /// Assumptions a report should state next to the counts.
+    fn notes(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Assess one rule.
+    fn assess(&self, rule: &LoadedRule) -> Assessment;
+}
+
+impl Collection for auditd::AuditConfig {
+    fn kind(&self) -> &'static str {
+        "auditd"
+    }
+    fn files(&self) -> &[String] {
+        &self.files
+    }
+    fn rule_count(&self) -> usize {
+        auditd::AuditConfig::rule_count(self)
+    }
+    fn warnings(&self) -> &[(Citation, String)] {
+        &self.warnings
+    }
+    fn unmodeled_filters(&self) -> Vec<&Citation> {
+        auditd::AuditConfig::unmodeled_filters(self)
+    }
+    fn assess(&self, rule: &LoadedRule) -> Assessment {
+        auditd::AuditConfig::assess(self, rule)
+    }
+}
+
+impl Collection for sysmon::SysmonConfig {
+    fn kind(&self) -> &'static str {
+        "sysmon"
+    }
+    fn files(&self) -> &[String] {
+        &self.files
+    }
+    fn rule_count(&self) -> usize {
+        sysmon::SysmonConfig::rule_count(self)
+    }
+    fn warnings(&self) -> &[(Citation, String)] {
+        &self.warnings
+    }
+    fn unmodeled_filters(&self) -> Vec<&Citation> {
+        sysmon::SysmonConfig::unmodeled_filters(self)
+    }
+    fn notes(&self) -> Vec<String> {
+        sysmon::SysmonConfig::notes(self)
+    }
+    fn assess(&self, rule: &LoadedRule) -> Assessment {
+        sysmon::SysmonConfig::assess(self, rule)
     }
 }

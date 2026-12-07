@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use opseclint_core::feasibility::{
-    Assessment, LoadedRule, Reason, RuleSet, Summary, Verdict, auditd::AuditConfig,
+    Assessment, Collection, LoadedRule, Reason, RuleSet, Summary, Verdict,
 };
 use serde::Serialize;
 
@@ -47,8 +47,12 @@ struct JsonCollection<'a> {
     files: &'a [String],
     rules: usize,
     warnings: Vec<JsonWarning<'a>>,
-    /// Filtered `never` / `exclude` rules: not evaluated, never used.
+    /// Filters that drop a slice of events this analysis does not compare
+    /// against rule content: not evaluated, never used.
     unmodeled_filters: Vec<String>,
+    /// Assumptions behind the counts.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    notes: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -59,8 +63,36 @@ struct JsonRuleset {
 }
 
 /// Assessments in rule order.
-pub fn assess<'r>(cfg: &AuditConfig, set: &'r RuleSet) -> Vec<(&'r LoadedRule, Assessment)> {
-    opseclint_core::feasibility::auditd::assess_all(cfg, &set.rules)
+pub fn assess<'r>(cfg: &dyn Collection, set: &'r RuleSet) -> Vec<(&'r LoadedRule, Assessment)> {
+    set.rules.iter().map(|r| (r, cfg.assess(r))).collect()
+}
+
+/// How a report names the sensor, its config rules, and the rules it feeds.
+struct Words {
+    sensor: &'static str,
+    config_rules: &'static str,
+    fed_rules: &'static str,
+    records: &'static str,
+    unmodeled: &'static str,
+}
+
+fn words(cfg: &dyn Collection) -> Words {
+    match cfg.kind() {
+        "sysmon" => Words {
+            sensor: "sysmon",
+            config_rules: "Sysmon filter rule(s)",
+            fed_rules: "Sysmon-fed rule(s)",
+            records: "Sysmon events",
+            unmodeled: "exclude rule(s) with negated or lexicographic conditions",
+        },
+        _ => Words {
+            sensor: "auditd",
+            config_rules: "auditd rule(s)",
+            fed_rules: "auditd rule(s)",
+            records: "auditd records",
+            unmodeled: "filtered never/exclude rule(s)",
+        },
+    }
 }
 
 fn summary(results: &[(&LoadedRule, Assessment)]) -> Summary {
@@ -77,7 +109,7 @@ pub fn dead_count(results: &[(&LoadedRule, Assessment)]) -> usize {
 
 pub fn render_json(
     platform: &str,
-    cfg: &AuditConfig,
+    cfg: &dyn Collection,
     set: &RuleSet,
     results: &[(&LoadedRule, Assessment)],
 ) -> String {
@@ -85,11 +117,11 @@ pub fn render_json(
     let report = JsonReport {
         platform,
         collection: JsonCollection {
-            kind: "auditd",
-            files: &cfg.files,
+            kind: words(cfg).sensor,
+            files: cfg.files(),
             rules: cfg.rule_count(),
             warnings: cfg
-                .warnings
+                .warnings()
                 .iter()
                 .map(|(c, m)| JsonWarning {
                     file: &c.file,
@@ -102,6 +134,7 @@ pub fn render_json(
                 .iter()
                 .map(|c| c.to_string())
                 .collect(),
+            notes: cfg.notes(),
         },
         ruleset: JsonRuleset {
             files_scanned: set.files_scanned,
@@ -174,12 +207,13 @@ fn cite_note(cites: &BTreeSet<String>) -> String {
 
 pub fn render(
     platform: &str,
-    cfg: &AuditConfig,
+    cfg: &dyn Collection,
     set: &RuleSet,
     results: &[(&LoadedRule, Assessment)],
     color: bool,
 ) -> String {
     let p = Painter::new(color);
+    let w = words(cfg);
     let mut out = String::new();
     let s = summary(results);
     let not_analyzed = s.not_analyzed;
@@ -197,9 +231,10 @@ pub fn render(
     out += &p.paint(
         theme::COMMENT,
         &format!(
-            "collection: {} auditd rule(s) from {} file(s)\nruleset:    {} rule(s) from {} file(s){}\n\n",
+            "collection: {} {} from {} file(s)\nruleset:    {} rule(s) from {} file(s){}\n\n",
             cfg.rule_count(),
-            cfg.files.len(),
+            w.config_rules,
+            cfg.files().len(),
             set.rules.len(),
             set.files_scanned,
             if set.unreadable > 0 {
@@ -211,13 +246,17 @@ pub fn render(
     );
 
     if analyzed == 0 {
-        out += "No rules in this ruleset read auditd records, so nothing was checked.\n";
+        out += &format!(
+            "No rules in this ruleset read {}, so nothing was checked.\n",
+            w.records
+        );
     } else {
         out += &format!(
-            "{} {} of {} auditd rule(s) can never fire with this config.\n",
+            "{} {} of {} {} can never fire with this config.\n",
             p.bold(theme::FG, "At least"),
             p.bold(theme::RED, &s.dead.to_string()),
-            analyzed
+            analyzed,
+            w.fed_rules
         );
         out += &format!(
             "  {}  {}  {}\n",
@@ -297,15 +336,20 @@ pub fn render(
         out += &p.paint(
             theme::COMMENT,
             &format!(
-                "\n{} filtered never/exclude rule(s) were not evaluated against rule content \
+                "\n{} {} were not evaluated against rule content \
                  (they drop a slice of events, e.g. {}); they never change a verdict.\n",
                 unmodeled.len(),
+                w.unmodeled,
                 unmodeled[0]
             ),
         );
     }
 
-    if !cfg.warnings.is_empty() {
+    for note in cfg.notes() {
+        out += &p.paint(theme::COMMENT, &format!("\nNote: {note}\n"));
+    }
+
+    if !cfg.warnings().is_empty() {
         out += &format!(
             "\n{} {}\n",
             p.bold(theme::ORANGE, "WARNINGS"),
@@ -314,7 +358,7 @@ pub fn render(
                 "· config lines not understood (never used as evidence a rule is dead)"
             )
         );
-        for (c, m) in &cfg.warnings {
+        for (c, m) in cfg.warnings() {
             out += &format!("  {}  {}\n", p.paint(theme::COMMENT, &c.to_string()), m);
         }
     }
@@ -331,7 +375,7 @@ pub fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use opseclint_core::feasibility::load_rules;
+    use opseclint_core::feasibility::{auditd::AuditConfig, load_rules, sysmon::SysmonConfig};
 
     /// `name` keeps each test in its own directory: tests run in parallel, and
     /// a shared one is removed by whichever test finishes first.
@@ -388,5 +432,52 @@ mod tests {
         assert_eq!(v["rules"].as_array().unwrap().len(), 2);
         assert_eq!(v["rules"][0]["verdict"], "live");
         assert_eq!(v["rules"][1]["verdict"], "not_analyzed");
+    }
+
+    #[test]
+    fn sysmon_report_names_the_excluding_line() {
+        let dir =
+            std::env::temp_dir().join(format!("opseclint-feas-{}-sysmon", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("c.yml"),
+            "title: Rundll JS\nid: c\nlogsource:\n  product: windows\n  category: process_creation\n\
+             detection:\n  sel:\n    Image|endswith: '\\rundll32.exe'\n  condition: sel\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("d.yml"),
+            "title: Script\nid: d\nlogsource:\n  product: windows\n  category: ps_script\n\
+             detection:\n  sel:\n    ScriptBlockText|contains: iex\n  condition: sel\n",
+        )
+        .unwrap();
+        let set = load_rules(&dir, "windows").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let cfg = SysmonConfig::parse(
+            "sysmonconfig.xml",
+            "<Sysmon>\n<EventFiltering>\n<RuleGroup groupRelation=\"or\">\n\
+             <ProcessCreate onmatch=\"exclude\">\n<Image condition=\"image\">rundll32.exe</Image>\n\
+             </ProcessCreate>\n</RuleGroup>\n</EventFiltering>\n</Sysmon>\n",
+        )
+        .unwrap();
+        let results = assess(&cfg, &set);
+        let text = render("windows-sysmon", &cfg, &set, &results, false);
+        assert!(
+            text.contains("At least 1 of 1 Sysmon-fed rule(s) can never fire"),
+            "{text}"
+        );
+        assert!(
+            text.contains("ProcessCreate events it needs are excluded (sysmonconfig.xml:5)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Note: Sysmon is taken to be the only source"),
+            "{text}"
+        );
+        let v: serde_json::Value =
+            serde_json::from_str(&render_json("windows-sysmon", &cfg, &set, &results)).unwrap();
+        assert_eq!(v["collection"]["kind"], "sysmon");
+        assert_eq!(v["summary"]["dead"], 1);
+        assert_eq!(v["summary"]["not_analyzed"], 1);
     }
 }

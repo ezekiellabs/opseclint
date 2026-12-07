@@ -175,6 +175,7 @@ opseclint script.sh --sigma ./sigma --coverage-gaps   # which actions no rule ca
 opseclint script.sh --scaffold       # starter Sigma rule(s) per action (YAML)
 opseclint --sigma ./sigma --verify-detections --platform windows   # do the KB's Sigma claims fire?
 opseclint --feasibility --sigma ./sigma --audit-rules /etc/audit/rules.d   # which rules can never fire here?
+opseclint --feasibility --sigma ./sigma --sysmon-config sysmonconfig.xml  # same, for a Sysmon config
 opseclint script.sh --ci --threshold 70   # exit 1 if loudest action >= 70
 
 opseclint --telemetry events.json --platform windows-sysmon   # ingest real Sysmon telemetry
@@ -335,7 +336,7 @@ non-zero when any gap is found.
 ### Detection feasibility (`--feasibility`)
 
 The question one layer down from "what would a defender see?": given a ruleset
-and the host's actual auditd configuration, which rules are **dead on arrival**,
+and the host's actual sensor configuration (auditd or Sysmon), which rules are **dead on arrival**,
 because the sensor never produces the records they key on?
 
 ```console
@@ -369,6 +370,34 @@ dead filter is always true. auditd's first-match ordering, `-A`, `-D`,
 `-a never,task` and `-e 0` are honored. `--json` lists every rule; with `--ci`
 the run exits non-zero when any rule is `DEAD`. See the
 [design note](docs/design/detection-feasibility.md).
+
+The same question for Windows, against a Sysmon configuration XML:
+
+```console
+$ opseclint --feasibility --sigma sigma/rules --sysmon-config sysmonconfig-export.xml
+At least 128 of 1864 Sysmon-fed rule(s) can never fire with this config.
+  DEAD 128  LIVE 1329  UNKNOWN 407
+
+DEAD · provably cannot fire — what the config never produces
+   100  ImageLoad is not logged (empty include filter) (sysmonconfig-export.xml:425)
+    23  ProcessAccess is not logged (empty include filter) (sysmonconfig-export.xml:472)
+     2  RegistryEvent events it needs are excluded (2 config lines, e.g. sysmonconfig-export.xml:738)
+     2  no PipeEvent include rule can match (sysmonconfig-export.xml:853)
+     1  DnsQuery events it needs are excluded (sysmonconfig-export.xml:937)
+```
+
+That is SwiftOnSecurity's config. A Sigma category maps to the Sysmon event
+that feeds it (`file_event` to `FileCreate`, `registry_set` to
+`RegistryEvent`, …), and because Sysmon filters on the same fields Sigma rules
+key on, the comparison goes down to content: an include-only event type is
+`DEAD` for a rule when no include rule can match what the rule searches for,
+and `LIVE` when one covers it; an exclude rule kills a rule only when it drops
+*everything* the rule searches for. `onmatch` include and exclude (exclude
+wins), `RuleGroup` and `Rule` `groupRelation`, and Sysmon's conditions are
+modeled; negated conditions (`is not`, `excludes`, …) never prove anything,
+and event types the config does not mention read `UNKNOWN`. The report notes
+that `process_creation` and `registry_*` can also come from the Security log,
+which a Sysmon config does not describe.
 
 ### Coverage diff (`--diff`)
 
@@ -584,7 +613,7 @@ opseclint examples/macos-postex.sh    --platform macos-es        # keychain, Gat
 - [`opseclint-mcp`](crates/opseclint-mcp): an MCP server over the same knowledge base, designed so an agent cannot silently turn an `INDETERMINATE` into a claim of stealth
 - [Sigma rule-logic evaluator](docs/design/rule-logic-evaluator.md): three-valued `FIRES` / `NO-FIRE` / `INDETERMINATE`, via `--check-rule`
 - `--coverage-gaps`: flag actions whose techniques have rules but where none fire
-- [Detection feasibility](docs/design/detection-feasibility.md): which Sigma rules can never fire given a host's auditd config, via `--feasibility`
+- [Detection feasibility](docs/design/detection-feasibility.md): which Sigma rules can never fire given a host's auditd or Sysmon config, via `--feasibility`
 - macOS/Endpoint Security KB at breadth parity with Linux/Windows (66 entries)
 - Sigma's auditd rules answered with auditd's own records: `SYSCALL`, `EXECVE`
   and one `PATH` per file touched, synthesized from a command line and asked

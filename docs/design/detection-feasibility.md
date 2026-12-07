@@ -1,6 +1,6 @@
 # Design: Detection feasibility
 
-**Status:** current for auditd (`--feasibility`). Sysmon and ESF not started.
+**Status:** current for auditd (`--audit-rules`) and Sysmon (`--sysmon-config`). ESF not started.
 **Scope:** given a ruleset and a description of what a host collects, find the
 rules that can never fire there.
 
@@ -107,12 +107,94 @@ including Linux `process_creation`. In practice a SIEM often maps auditd
 execve records onto it, but the config file cannot say whether one does, or
 whether another sensor supplies it.
 
+## Sysmon
+
+Windows rules are put to a Sysmon configuration XML (`--sysmon-config`). A
+rule's log source category names the Sysmon event that feeds it:
+`process_creation` is `ProcessCreate` (1), `file_event` is `FileCreate` (11),
+the `registry_*` categories are `RegistryEvent` (12–14) with the `EventType`
+each implies, `file_delete` is `FileDelete` (23) or `FileDeleteDetected` (26),
+and so on. `service: sysmon` rules are routed by their own `EventID`.
+`sysmon_status` and `sysmon_error`, and Event IDs 4, 16 and 255, cannot be
+filtered, so they are always live. Other Windows log sources (`ps_script`,
+`service: security`, `file_access`, …) are `NOT-ANALYZED`.
+
+The configuration decides which of those events are logged:
+
+- An `onmatch="include"` filter logs only what one of its include rules
+  matches; an empty one logs nothing. An `onmatch="exclude"` filter logs
+  everything except what one of its rules matches. Exclude wins over include,
+  as Sysmon documents. Filters for one event type are merged across rule
+  groups.
+- `groupRelation="or"` (on a `RuleGroup` or a `Rule`) makes each condition its
+  own rule; `"and"` makes them one. Where the relation is not stated, the
+  reading is chosen to be safe for each use: include conditions are split
+  (which includes more), exclude conditions are kept together (which excludes
+  less).
+- An event type the configuration does not mention is `UNKNOWN`. Sysmon's
+  documentation does not pin down what it does with an unconfigured event
+  type, so this pass does not guess.
+
+Unlike auditd, a Sysmon filter is written against event content (`Image`,
+`TargetFilename`, `QueryName`), the same fields Sigma rules key on, so this
+model compares content, and that is where the roadmap's risk lived. Each
+Sysmon condition becomes two sets of lowercase globs:
+
+- an over-approximation (everything it could match), used to show an include
+  rule *cannot* match a search: some condition's field is constrained by the
+  search to values disjoint from it;
+- an under-approximation (only what it certainly matches), used to show an
+  exclude rule drops *everything* a search matches, or that an include rule
+  keeps all of it: every condition's field is constrained by the search to
+  values inside it.
+
+`image` matches a full path or an image name, so `lsass.exe` is over
+`{lsass.exe, *\lsass.exe}` and under `{*\lsass.exe}`. `contains all` has an
+over-approximation (contains the first) and no under-approximation. Negated
+and lexicographic conditions (`is not`, `excludes`, `not begin with`,
+`less than`, …) have neither, so they never prove anything; exclude rules that
+carry one are reported as unmodeled, like auditd's filtered `never` rules.
+Disjointness and containment are only decided for shapes that are easy to get
+right (exact, prefix, suffix, contains, and prefix-plus-suffix); anything else
+is "may overlap" and "not contained".
+
+That gives, per event type and search:
+
+| Config | Search | Verdict for the search |
+|---|---|---|
+| exclude rule covers it | any | never (cited to the exclude rule) |
+| empty include filter | any | never (cited to the filter) |
+| every include rule disjoint from it | any | never (cited to the filter) |
+| an include rule (stated relation) covers it | any | yes |
+| some include rule may match | | filtered |
+| exclude filter only | not covered | yes |
+| event type not mentioned | | filtered |
+
+Then the condition is evaluated as for auditd, so `selection and not filter`
+with a filter the config excludes stays live.
+
+One assumption is stated in every report rather than modeled: Sysmon is taken
+to be the only source of the categories it maps. `process_creation` can also
+come from Security 4688 and `registry_*` from 4657, which a Sysmon config does
+not describe; a rule dead here may still fire on those.
+
+Against the pinned SigmaHQ ruleset, SwiftOnSecurity's config leaves at least
+128 of 1,864 Sysmon-fed rules dead: 100 image-load and 23 process-access rules
+because it switches those events off, and five more by content (two registry
+rules under its `CreateKey` and `\Control\WMI\Autologger\` exclusions, two
+named-pipe rules its include rules cannot match, and "DNS Query Request By
+QuickAssist.EXE", whose query name falls under its `.microsoft.com`
+exclusion). Neo23x0's config logs image loads and process access, and leaves
+at least 9 dead, all by content.
+
 ## Where it lives
 
 The analysis is `opseclint_core::feasibility`: a rule loader that keeps every
 rule with its full `logsource` (the technique index sets aside rules with no
 ATT&CK tag, which would make the count wrong), the auditd model, and the
-engine. Rendering is `opseclint --feasibility`. It started as a mode of the
+engine, plus the Sysmon model (`feasibility::sysmon`); both implement
+`feasibility::Collection`, which is what the renderer takes. Rendering is
+`opseclint --feasibility`. It started as a mode of the
 existing binary rather than a new tool, so it shares the render layer and
 release pipeline. It splits out only if people reach for it on its own.
 
@@ -138,6 +220,6 @@ release pipeline. It splits out only if people reach for it on its own.
 3. An index field dump as a sensor-agnostic input. It never yields `DEAD`:
    search-time extraction and dynamic mappings mean a field can exist without
    appearing in a mapping.
-4. Sysmon: Event ID to Sigma category, include/exclude, `RuleGroup`, and
-   `onmatch`. Then ESF.
+4. ESF. For Sysmon: a way to say Security 4688 / 4657 are also collected,
+   and a merge of sysmon-modular's per-technique fragments.
 5. An MCP tool over the same API.
