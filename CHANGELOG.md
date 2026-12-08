@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-08
+
 ### Added
 
 - **Detection feasibility (`--feasibility`).** Given a Sigma ruleset and a
@@ -35,7 +37,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`opseclint_core::feasibility`**: the analysis as a library. A rule loader
   that keeps every rule (including untagged ones, which the technique index
   sets aside) with its full `logsource`, the auditd and Sysmon config
-  models behind a `Collection` trait, and the condition-level engine. `DetectionRule::referenced_fields` is now public.
+  models behind a `Collection` trait, and the condition-level engine.
+  `DetectionRule::referenced_fields` is now public.
 
 ### Changed
 
@@ -64,6 +67,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `histfile-tamper`, and on macOS `sip-disable` and `unified-log-erase` (the
   log-clearing rule there covers `rm` under `/var/log`, not `log erase`).
   Linux reads 40 verified, up from 36.
+- **New dependency: `roxmltree`** (0.21), used by `opseclint-core` to parse
+  Sysmon configuration XML.
 
 ## [1.5.0] - 2026-12-04
 
@@ -1023,7 +1028,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Human / JSON / SARIF output; a `--ci` gate; `--sigma` enrichment from a real
   SigmaHQ checkout with an on-disk cache; a `--platform` selector.
 
-[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/ezekiellabs/opseclint/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/ezekiellabs/opseclint/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/ezekiellabs/opseclint/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/ezekiellabs/opseclint/compare/v1.2.0...v1.3.0
