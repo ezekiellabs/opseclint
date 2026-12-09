@@ -209,18 +209,128 @@ fn delete_all_resets_earlier_rules() {
     );
 }
 
+fn proc_rule(detection: &str) -> LoadedRule {
+    rule(&format!(
+        "title: t\nid: 00000000-0000-0000-0000-000000000001\n\
+         logsource:\n    product: linux\n    category: process_creation\n\
+         detection:\n{detection}"
+    ))
+}
+
+fn check_pc(config: &str, r: &LoadedRule) -> Assessment {
+    AuditConfig::parse("audit.rules", config)
+        .with_process_creation(true)
+        .assess(r)
+}
+
+const NC_RULE: &str = "    sel:\n        Image|endswith: /nc\n        CommandLine|contains: ' -e '\n    condition: sel\n";
+
 #[test]
 fn other_log_sources_are_not_analyzed() {
     let r = rule(
-        "title: t\nid: x\nlogsource:\n    product: linux\n    category: process_creation\n\
-         detection:\n    sel:\n        Image|endswith: /nc\n    condition: sel\n",
+        "title: t\nid: x\nlogsource:\n    product: linux\n    category: file_event\n\
+         detection:\n    sel:\n        TargetFilename|endswith: /x\n    condition: sel\n",
     );
-    let a = check("-a always,exit -S execve\n", &r);
+    let a = check_pc("-a always,exit -S execve\n", &r);
     assert_eq!(a.verdict, Verdict::NotAnalyzed);
     assert_eq!(
         summaries(&a),
-        vec!["log source not described by an auditd config: linux/process_creation"]
+        vec!["log source not described by an auditd config: linux/file_event"]
     );
+}
+
+#[test]
+fn process_creation_is_not_analyzed_unless_declared() {
+    let a = check("-a always,exit -S execve\n", &proc_rule(NC_RULE));
+    assert_eq!(a.verdict, Verdict::NotAnalyzed);
+    assert!(
+        summaries(&a)[0].contains("--process-creation auditd"),
+        "{a:?}"
+    );
+}
+
+#[test]
+fn process_creation_is_dead_without_exec_auditing() {
+    let a = check_pc("-D\n-w /etc/passwd -p wa\n", &proc_rule(NC_RULE));
+    assert_eq!(a.verdict, Verdict::Dead);
+    assert!(summaries(&a)[0].starts_with("no audit rule records process execution"));
+}
+
+#[test]
+fn process_creation_is_live_with_an_unfiltered_execve_rule() {
+    let cfg = "-a always,exit -F arch=b64 -S execve -S execveat -k process_creation\n";
+    assert_eq!(check_pc(cfg, &proc_rule(NC_RULE)).verdict, Verdict::Live);
+    // Keyword searches need only that some exec is recorded.
+    let kw = proc_rule("    keywords:\n        - 'nc -e'\n    condition: keywords\n");
+    assert_eq!(check_pc(cfg, &kw).verdict, Verdict::Live);
+}
+
+#[test]
+fn exec_watches_and_filters_make_process_creation_unknown() {
+    // A -p x watch records only its own path, and a symlink can make that
+    // path any name, so it never proves an Image unreachable.
+    let a = check_pc("-w /usr/bin/wget -p x -k susp\n", &proc_rule(NC_RULE));
+    assert_eq!(a.verdict, Verdict::Unknown);
+    assert_eq!(
+        summaries(&a),
+        vec!["only path watches (-w) produce these records"]
+    );
+    let a = check_pc(
+        "-a always,exit -F arch=b64 -S execve -F euid=0 -k rootcmd\n",
+        &proc_rule(NC_RULE),
+    );
+    assert_eq!(a.verdict, Verdict::Unknown);
+    assert_eq!(summaries(&a), vec!["audit rule filters on euid"]);
+}
+
+#[test]
+fn a_never_rule_on_execve_kills_process_creation_with_its_line() {
+    let cfg = "-a never,exit -S execve\n-a always,exit -S execve -k exec\n";
+    let a = check_pc(cfg, &proc_rule(NC_RULE));
+    assert_eq!(a.verdict, Verdict::Dead);
+    assert_eq!(summaries(&a), vec!["execve is suppressed by a never rule"]);
+    assert_eq!(a.reasons[0].cite.as_ref().unwrap().line, 1);
+    // never,task switches off syscall auditing altogether.
+    let a = check_pc(
+        "-a never,task\n-a always,exit -S execve\n",
+        &proc_rule(NC_RULE),
+    );
+    assert_eq!(a.verdict, Verdict::Dead);
+}
+
+#[test]
+fn parent_fields_are_unknown_not_dead() {
+    let r = proc_rule(
+        "    sel:\n        ParentImage|endswith: /java\n        Image|endswith: /sh\n    condition: sel\n",
+    );
+    let a = check_pc("-a always,exit -S execve\n", &r);
+    assert_eq!(a.verdict, Verdict::Unknown);
+    assert!(summaries(&a)[0].starts_with("needs ParentImage"), "{a:?}");
+    // Without exec auditing it is still dead: the event itself is missing.
+    assert_eq!(check_pc("-b 8192\n", &r).verdict, Verdict::Dead);
+}
+
+#[test]
+fn a_parent_field_in_a_filter_does_not_hold_the_rule_back() {
+    // `selection and not filter`: a filter that may never match leaves the
+    // selection as a live path.
+    let r = proc_rule(
+        "    sel:\n        Image|endswith: /sh\n    filter:\n        ParentImage: /usr/bin/make\n\
+         \x20   condition: sel and not filter\n",
+    );
+    assert_eq!(
+        check_pc("-a always,exit -S execve\n", &r).verdict,
+        Verdict::Live
+    );
+}
+
+#[test]
+fn process_creation_note_names_the_mapping() {
+    let cfg = AuditConfig::parse("a.rules", "").with_process_creation(true);
+    let notes = cfg.notes();
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].contains("Image <- SYSCALL exe"), "{notes:?}");
+    assert!(AuditConfig::parse("a.rules", "").notes().is_empty());
 }
 
 #[test]
@@ -243,12 +353,15 @@ fn adding_an_always_rule_never_creates_a_dead_verdict() {
         auditd_rule(
             "    a:\n        type: PATH\n        name: /etc/shadow\n    b:\n        type: SOCKADDR\n    condition: a or not b\n",
         ),
+        proc_rule(NC_RULE),
+        proc_rule("    sel:\n        ParentImage|endswith: /java\n    condition: sel\n"),
     ];
     let base = [
         "",
         "-a never,exit -S mknod\n",
         "-a always,exit -S open -F auid>=1000\n",
         "-w /etc -p wa -k k1\n",
+        "-a never,exit -S execve\n",
     ];
     let additions = [
         "-a always,exit -S execve\n",
@@ -258,9 +371,9 @@ fn adding_an_always_rule_never_creates_a_dead_verdict() {
     ];
     for r in &rules {
         for b in base {
-            let before = check(b, r).verdict;
+            let before = check_pc(b, r).verdict;
             for add in additions {
-                let after = check(&format!("{b}{add}"), r).verdict;
+                let after = check_pc(&format!("{b}{add}"), r).verdict;
                 assert!(
                     before == Verdict::Dead || after != Verdict::Dead,
                     "adding {add:?} to {b:?} made {:?} dead",

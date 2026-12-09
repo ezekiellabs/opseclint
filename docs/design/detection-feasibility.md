@@ -1,6 +1,6 @@
 # Design: Detection feasibility
 
-**Status:** current for auditd (`--audit-rules`) and Sysmon (`--sysmon-config`). ESF not started.
+**Status:** current for auditd (`--audit-rules`, with Linux `process_creation` behind `--process-creation auditd`) and Sysmon (`--sysmon-config`). ESF not started.
 **Scope:** given a ruleset and a description of what a host collects, find the
 rules that can never fire there.
 
@@ -102,10 +102,48 @@ What is deliberately *not* used as evidence:
 - `filesystem` and `io_uring` lists, and lines the parser does not understand,
   which are reported as warnings.
 
-Rules whose log source an auditd config does not describe are `NOT-ANALYZED`,
-including Linux `process_creation`. In practice a SIEM often maps auditd
-execve records onto it, but the config file cannot say whether one does, or
-whether another sensor supplies it.
+Rules whose log source an auditd config does not describe are `NOT-ANALYZED`.
+
+### Linux process creation
+
+SigmaHQ's Linux `process_creation` rules (about 120, the largest Linux
+bucket) have no `service:`. A SIEM often feeds them from auditd execve
+events, but the config file cannot say whether one does, or whether another
+sensor supplies them. So they are assessed only when the caller declares it:
+`--process-creation auditd`. Without it they stay `NOT-ANALYZED`, and the
+reason names the flag.
+
+Under the declaration, a search needs an execve event, and its fields are read
+through a fixed mapping, stated in every report:
+
+| Sigma field | auditd source |
+|---|---|
+| `Image` | `SYSCALL` `exe` |
+| `CommandLine` | `EXECVE` `a0`..`aN` |
+| `CurrentDirectory` | `CWD` `cwd` |
+| `User` | `SYSCALL` `uid` / `auid` |
+| `ProcessId` / `ParentProcessId` | `SYSCALL` `pid` / `ppid` |
+
+- **The event.** Some `always,exit` rule must cover `execve` or `execveat`,
+  after `never` rules are applied, or a `-p x` watch must exist. None: `DEAD`,
+  cited to the unfiltered `never` rule when one took `execve` away, or to the
+  `never,task` rule. Only watches, or only filtered rules: `UNKNOWN`.
+- **Content never makes it dead.** A `-p x` watch records executions of one
+  path, but the path resolves through symlinks: a watch on `/bin/nc` fires
+  for an `Image` of `/usr/bin/nc.openbsd`. Comparing a watch path with a
+  rule's `Image`, even by basename, would produce false `DEAD`s.
+- **Fields outside the mapping.** `ParentImage`, `ParentCommandLine` and
+  `ParentUser` are not in an auditd record; a pipeline adds them by joining
+  the parent's exec (Laurel does). Any other field (`LogonId`) has no agreed
+  source. A search that needs one is filtered, so the rule reads `UNKNOWN`
+  unless another path is live. A clause with no usable pattern (a regex, a
+  `null` match) is not held against the search, and a field that only appears
+  in a `not filter` does not hold the rule back.
+
+Against the pinned SigmaHQ ruleset, a stock distribution config leaves 122 of
+these dead, all for want of an execve rule. Neo23x0's config audits `execve`
+unfiltered, which leaves 9 of them `UNKNOWN` for parent or `LogonId` fields
+and the rest `LIVE`.
 
 ## Sysmon
 
@@ -211,9 +249,10 @@ release pipeline. It splits out only if people reach for it on its own.
 
 ## Next
 
-1. A per-category declaration of how process creation is collected, so Linux
+1. ~~A per-category declaration of how process creation is collected, so Linux
    `process_creation` rules can be analyzed through an auditd → Sigma field
-   mapping.
+   mapping.~~ Done for auditd: `--process-creation auditd`. Other sources
+   (Sysmon for Linux, an EDR) are not modeled.
 2. Record-level field carriage: `a1` exists only on `EXECVE` and `SYSCALL`, so
    a rule keyed on it with no `type` could be narrowed, and today reads
    `UNKNOWN` on a config with no rules.

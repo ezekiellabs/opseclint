@@ -175,6 +175,20 @@ jobs:
           test "$(echo "$bare" | jq '.summary.dead')" -gt 0
           test "$(echo "$bare" | jq '.summary.live')" -eq 0
           test "$(echo "$execve" | jq '.summary.live')" -gt 0
+          # Declared process creation: with no execve rule every Linux
+          # process_creation rule is dead; with one, none is.
+          pc() {
+            ./target/release/opseclint --feasibility --sigma sigma-rules/rules \
+              --audit-rules "tests/fixtures/feasibility/$1.rules" \
+              --process-creation auditd --json |
+              jq '[.rules[] | select(.logsource.category == "process_creation") | .verdict]'
+          }
+          pc_bare=$(pc distro-default)
+          pc_execve=$(pc execve)
+          test "$(echo "$pc_bare" | jq 'map(select(. == "dead")) | length')" -gt 0
+          test "$(echo "$pc_bare" | jq 'map(select(. != "dead")) | length')" -eq 0
+          test "$(echo "$pc_execve" | jq 'map(select(. == "dead")) | length')" -eq 0
+          test "$(echo "$pc_execve" | jq 'map(select(. == "live")) | length')" -gt 0
           sysmon() {
             ./target/release/opseclint --feasibility --sigma sigma-rules/rules \
               --sysmon-config "tests/fixtures/feasibility/$1.xml" --json

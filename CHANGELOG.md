@@ -6,6 +6,22 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--process-creation auditd` for `--feasibility`.** Declares that auditd
+  execve events feed Linux `process_creation` rules, so they are assessed
+  against `--audit-rules` instead of read `NOT-ANALYZED`. They need an audited
+  `execve` / `execveat` (an unfiltered `never` rule on `execve` is cited), and
+  their fields are read through a fixed mapping stated in the report. A rule
+  that needs `ParentImage` or `ParentCommandLine`, which auditd does not
+  record, reads `UNKNOWN`, never `DEAD`. On the pinned SigmaHQ ruleset this
+  takes 122 rules out of `NOT-ANALYZED`.
+
+### Changed
+
+- The auditd feasibility headline counts "auditd-fed rule(s)", since it can
+  now include `process_creation` rules.
+
 ## [1.6.0] - 2026-12-08
 
 ### Added

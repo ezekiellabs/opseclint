@@ -88,7 +88,7 @@ fn words(cfg: &dyn Collection) -> Words {
         _ => Words {
             sensor: "auditd",
             config_rules: "auditd rule(s)",
-            fed_rules: "auditd rule(s)",
+            fed_rules: "auditd-fed rule(s)",
             records: "auditd records",
             unmodeled: "filtered never/exclude rule(s)",
         },
@@ -407,7 +407,7 @@ mod tests {
         let results = assess(&cfg, &set);
         let text = render("linux-auditd", &cfg, &set, &results, false);
         assert!(
-            text.contains("At least 1 of 1 auditd rule(s) can never fire"),
+            text.contains("At least 1 of 1 auditd-fed rule(s) can never fire"),
             "{text}"
         );
         assert!(
@@ -417,6 +417,25 @@ mod tests {
         assert!(text.contains("Audio Capture (a.yml)"), "{text}");
         assert!(text.contains("1 other rule(s) were not analyzed"), "{text}");
         assert_eq!(dead_count(&results), 1);
+    }
+
+    #[test]
+    fn declared_process_creation_is_assessed_and_the_mapping_noted() {
+        let set = fixture_rules("pc");
+        let cfg = AuditConfig::parse("audit.rules", "-D\n-w /etc/passwd -p wa\n")
+            .with_process_creation(true);
+        let results = assess(&cfg, &set);
+        let text = render("linux-auditd", &cfg, &set, &results, false);
+        assert!(
+            text.contains("At least 2 of 2 auditd-fed rule(s) can never fire"),
+            "{text}"
+        );
+        assert!(
+            text.contains("no audit rule records process execution"),
+            "{text}"
+        );
+        assert!(text.contains("Image <- SYSCALL exe"), "{text}");
+        assert_eq!(dead_count(&results), 2);
     }
 
     #[test]

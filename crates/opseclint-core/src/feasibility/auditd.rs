@@ -26,6 +26,15 @@
 //! - A `never` or `exclude` rule *with* filters is a noise filter over a slice
 //!   of events. It never makes a rule dead or unknown; it is listed by
 //!   [`AuditConfig::unmodeled_filters`] so a report can say so.
+//!
+//! Linux `process_creation` rules are put to the configuration only when the
+//! caller declares that auditd execve events feed that category
+//! ([`AuditConfig::with_process_creation`]); the rules file alone cannot say
+//! whether a SIEM maps them, or whether another sensor does. Under that
+//! declaration a rule needs an audited `execve` / `execveat`, and its fields
+//! are read through [`PROCESS_CREATION_FIELDS`]. A field auditd does not
+//! record (`ParentImage`, `ParentCommandLine`, …) makes a search filtered,
+//! never dead, because a pipeline can enrich it (Laurel, for one, does).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -137,6 +146,21 @@ const KERNEL_TYPES: &[(&str, Option<&[&str]>)] = &[
     ("mmap", Some(&["mmap", "mmap2"])),
     ("fd_pair", Some(&["pipe", "pipe2", "socketpair"])),
 ];
+
+/// Sigma `process_creation` fields an auditd execve event carries, and where
+/// each comes from.
+pub const PROCESS_CREATION_FIELDS: &[(&str, &str)] = &[
+    ("Image", "SYSCALL exe"),
+    ("CommandLine", "EXECVE a0..aN"),
+    ("CurrentDirectory", "CWD cwd"),
+    ("User", "SYSCALL uid / auid"),
+    ("ProcessId", "SYSCALL pid"),
+    ("ParentProcessId", "SYSCALL ppid"),
+];
+
+/// Fields an execve event does not carry, but that a pipeline commonly adds
+/// by joining the parent's own exec event.
+const PARENT_FIELDS: &[&str] = &["ParentImage", "ParentCommandLine", "ParentUser"];
 
 fn kernel_type(t: &str) -> Option<Option<&'static [&'static str]>> {
     KERNEL_TYPES.iter().find(|(n, _)| *n == t).map(|(_, s)| *s)
@@ -288,6 +312,10 @@ pub struct AuditConfig {
     /// Lines that could not be understood, with where. They are reported, and
     /// none of them is ever used as evidence that a rule is dead.
     pub warnings: Vec<(Citation, String)>,
+    /// Whether auditd execve events are declared to feed Linux
+    /// `process_creation` rules. Off by default: those rules are then
+    /// [`Verdict::NotAnalyzed`](super::Verdict::NotAnalyzed).
+    pub process_creation: bool,
 }
 
 impl AuditConfig {
@@ -335,6 +363,31 @@ impl AuditConfig {
                 self.warnings.push((cite, e));
             }
         }
+    }
+
+    /// Declare that auditd execve events feed Linux `process_creation` rules,
+    /// so they are assessed instead of left not analyzed.
+    pub fn with_process_creation(mut self, on: bool) -> Self {
+        self.process_creation = on;
+        self
+    }
+
+    /// Assumptions a report should state next to the counts.
+    pub fn notes(&self) -> Vec<String> {
+        if !self.process_creation {
+            return Vec::new();
+        }
+        let map = PROCESS_CREATION_FIELDS
+            .iter()
+            .map(|(f, from)| format!("{f} <- {from}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        vec![format!(
+            "process_creation is read as auditd execve events ({map}). \
+             {} are not in an auditd record; rules that need them read UNKNOWN \
+             unless another path is live, since a pipeline can add them.",
+            PARENT_FIELDS.join(", ")
+        )]
     }
 
     /// How many audit rules (including watches) are in effect.
@@ -627,6 +680,21 @@ impl AuditConfig {
             }
             super::RuleKind::Detection => {}
         }
+        let process_creation =
+            rule.logsource.service.is_empty() && rule.logsource.category == "process_creation";
+        if process_creation && self.process_creation {
+            let Some(det) = &rule.rule else {
+                return Assessment::not_analyzed("detection could not be parsed");
+            };
+            let model = Model::new(self);
+            return decide(det, &|group| model.exec_group(group));
+        }
+        if process_creation {
+            return Assessment::not_analyzed(
+                "log source not described by an auditd config: linux/process_creation \
+                 (--process-creation auditd assesses it)",
+            );
+        }
         if rule.logsource.service != "auditd" {
             let what = if rule.logsource.category.is_empty() && rule.logsource.service.is_empty() {
                 "no category or service".to_string()
@@ -837,6 +905,106 @@ impl<'a> Model<'a> {
             });
         }
         Feasible::Never(reasons)
+    }
+}
+
+impl Model<'_> {
+    /// One AND-group of a `process_creation` search, read as an execve event.
+    fn exec_group(&self, clauses: Option<&[ClauseView]>) -> Feasible {
+        if let Some(c) = &self.cfg.disabled {
+            return Feasible::Never(vec![Reason {
+                summary: "auditing is disabled (-e 0)".into(),
+                cite: Some(c.clone()),
+            }]);
+        }
+        let execs: Vec<&Source> = self
+            .sources
+            .iter()
+            .filter(|s| EXEC_SYSCALLS.iter().any(|n| s.syscalls.contains(n)))
+            .collect();
+        if execs.is_empty() {
+            let reason = if let Some(c) = &self.task_off {
+                Reason {
+                    summary: "syscall auditing is switched off by a never,task rule".into(),
+                    cite: Some(c.clone()),
+                }
+            } else if let Some(c) = self.exec_suppressed() {
+                Reason {
+                    summary: "execve is suppressed by a never rule".into(),
+                    cite: Some(c),
+                }
+            } else {
+                Reason {
+                    summary: "no audit rule records process execution (needs an execve/execveat \
+                              syscall rule or a -p x watch)"
+                        .into(),
+                    cite: None,
+                }
+            };
+            return Feasible::Never(vec![reason]);
+        }
+        // Fields the mapping does not cover. A clause with no usable pattern
+        // (a regex, a `null` match) could be satisfied by anything, including
+        // an absent field, so it is not held against the search.
+        let mut missing: Vec<Reason> = Vec::new();
+        for c in clauses.unwrap_or(&[]) {
+            if c.patterns.is_none() {
+                continue;
+            }
+            let known = PROCESS_CREATION_FIELDS
+                .iter()
+                .any(|(f, _)| f.eq_ignore_ascii_case(c.field));
+            if known {
+                continue;
+            }
+            let summary = if PARENT_FIELDS
+                .iter()
+                .any(|f| f.eq_ignore_ascii_case(c.field))
+            {
+                format!(
+                    "needs {}, which auditd does not record (live only if the pipeline adds it)",
+                    c.field
+                )
+            } else {
+                format!(
+                    "needs {}, which is not in the auditd process_creation mapping",
+                    c.field
+                )
+            };
+            missing.push(Reason {
+                summary,
+                cite: None,
+            });
+        }
+        if missing.is_empty() && execs.iter().any(|s| s.filtered.is_empty()) {
+            return Feasible::Yes;
+        }
+        let mut reasons = missing;
+        if !execs.iter().any(|s| s.filtered.is_empty()) {
+            reasons.extend(execs.iter().flat_map(|s| s.filtered.clone()));
+        }
+        Feasible::Filtered(reasons)
+    }
+
+    /// The first unfiltered `never` rule that took execve away from an
+    /// `always` rule, if one did.
+    fn exec_suppressed(&self) -> Option<Citation> {
+        let all = &self.cfg.rules;
+        all.iter()
+            .find(|r| {
+                r.list == List::Exit
+                    && r.action == Action::Never
+                    && r.filters.is_empty()
+                    && EXEC_SYSCALLS.iter().any(|n| r.syscalls.contains(n))
+            })
+            .filter(|_| {
+                all.iter().any(|r| {
+                    r.list == List::Exit
+                        && r.action == Action::Always
+                        && EXEC_SYSCALLS.iter().any(|n| r.syscalls.contains(n))
+                })
+            })
+            .map(|r| r.cite.clone())
     }
 }
 
