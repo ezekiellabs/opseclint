@@ -459,6 +459,9 @@ impl Collection for auditd::AuditConfig {
     fn unmodeled_filters(&self) -> Vec<&Citation> {
         auditd::AuditConfig::unmodeled_filters(self)
     }
+    fn notes(&self) -> Vec<String> {
+        auditd::AuditConfig::notes(self)
+    }
     fn assess(&self, rule: &LoadedRule) -> Assessment {
         auditd::AuditConfig::assess(self, rule)
     }

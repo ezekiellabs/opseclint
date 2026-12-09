@@ -341,7 +341,7 @@ because the sensor never produces the records they key on?
 
 ```console
 $ opseclint --feasibility --sigma sigma/rules --audit-rules /etc/audit/audit.rules
-At least 49 of 53 auditd rule(s) can never fire with this config.
+At least 49 of 53 auditd-fed rule(s) can never fire with this config.
   DEAD 49  LIVE 0  UNKNOWN 4
 
 DEAD · provably cannot fire — what the config never produces
@@ -362,6 +362,22 @@ pinned SigmaHQ ruleset. Each rule gets one of four verdicts:
   filter, a path watch, or a user-space record type.
 - `NOT-ANALYZED`: its log source is not something an auditd config describes
   (`process_creation`, `file_event`, …), or it is a correlation or filter rule.
+
+Linux `process_creation` rules are left out by default, because an audit
+config cannot say whether your SIEM maps auditd execve events onto that
+category. If it does, say so:
+
+```console
+$ opseclint --feasibility --sigma sigma/rules --audit-rules audit.rules --process-creation auditd
+```
+
+Those rules then need an audited `execve` / `execveat`, and are read through
+a fixed mapping (`Image` from `exe`, `CommandLine` from the `EXECVE`
+arguments, `CurrentDirectory` from `CWD`, `User` from `uid`/`auid`). On the
+stock config above, that adds 122 dead rules. A rule that needs
+`ParentImage` or `ParentCommandLine`, which an auditd record does not carry,
+reads `UNKNOWN` rather than `DEAD`, since a pipeline such as Laurel can add
+them.
 
 `DEAD` is a floor: anything the analysis cannot prove lands in `UNKNOWN`. The
 condition is evaluated, not just the field list, so `selection_a or
@@ -661,10 +677,10 @@ Honest about what isn't done yet:
   the `sysinfo` a rule asks after. `key` is the tag on the host's own audit
   rule. Guessing any of the three would refute rules that really do fire;
   recorded telemetry resolves the first two.
-- **`--feasibility` reads auditd configs only.** Sysmon and ESF configs are
-  next. Until a config says how process creation is collected, Linux
-  `process_creation` rules read `NOT-ANALYZED` even when auditd's execve
-  records feed them through a SIEM mapping.
+- **`--feasibility` reads auditd and Sysmon configs.** ESF is next. Linux
+  `process_creation` is assessed only with `--process-creation auditd`, and
+  only through auditd; a host that feeds it from another sensor still reads
+  `NOT-ANALYZED`.
 - **`registry` event matching is Windows-only in practice.** The class is
   platform-general and the `event` axis now works on all three formats, but
   only Sysmon reports a registry event — no auditd or ESF equivalent exists to

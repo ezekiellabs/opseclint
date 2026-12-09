@@ -206,6 +206,20 @@ struct Cli {
     )]
     audit_rules: Option<String>,
 
+    /// Declare what feeds Linux `process_creation` rules, so --feasibility
+    /// assesses them against --audit-rules instead of leaving them not
+    /// analyzed. `auditd`: the SIEM maps auditd execve events onto
+    /// process_creation (Image from exe, CommandLine from the EXECVE
+    /// arguments, CurrentDirectory from CWD).
+    #[arg(
+        long,
+        value_name = "SOURCE",
+        value_parser = ["auditd"],
+        requires = "audit_rules",
+        help_heading = "Modes"
+    )]
+    process_creation: Option<String>,
+
     /// A Sysmon configuration XML, for --feasibility against the Windows
     /// rules in --sigma. Implies --platform windows-sysmon.
     #[arg(
@@ -446,7 +460,11 @@ fn run_feasibility(cli: &Cli) -> ExitCode {
             return ExitCode::from(2);
         }
         match AuditConfig::load(std::path::Path::new(path)) {
-            Ok(c) => (Box::new(c), "linux-auditd", "linux"),
+            Ok(c) => (
+                Box::new(c.with_process_creation(cli.process_creation.is_some())),
+                "linux-auditd",
+                "linux",
+            ),
             Err(e) => {
                 eprintln!("opseclint: could not read audit rules '{path}': {e}");
                 return ExitCode::from(2);
