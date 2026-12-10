@@ -1,13 +1,13 @@
 pkgbase = opseclint-bin
 	pkgdesc = Detection-coverage analyzer: map shell/command actions to ATT&CK techniques, host telemetry, and the detections that would fire
-	pkgver = 1.6.0
+	pkgver = 1.7.0
 	pkgrel = 1
 	url = https://github.com/ezekiellabs/opseclint
 	arch = x86_64
 	license = MIT
 	provides = opseclint
 	conflicts = opseclint
-	source = opseclint-1.6.0.tar.gz::https://github.com/ezekiellabs/opseclint/releases/download/v1.6.0/opseclint-v1.6.0-x86_64-unknown-linux-gnu.tar.gz
+	source = opseclint-1.7.0.tar.gz::https://github.com/ezekiellabs/opseclint/releases/download/v1.7.0/opseclint-v1.7.0-x86_64-unknown-linux-gnu.tar.gz
 	sha256sums = 902b4ca37acb76374ccd976fe6a463e73e2fca873bb6734c74eeccb8d4bfbfbb
 
 pkgname = opseclint-bin

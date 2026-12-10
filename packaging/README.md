@@ -2,7 +2,7 @@
 
 Package-manager manifests for opseclint, staged here and version-controlled. Each
 is copied into its real destination repo at submit time. These manifests target the
-**v1.6.0** GitHub Release; the SHA256s below are filled in only once that release
+**v1.7.0** GitHub Release; the SHA256s below are filled in only once that release
 publishes, so for the duration of the release pull request they still carry the
 *previous* release's digests. That window is expected — see [Release order](#release-order).
 
@@ -46,7 +46,7 @@ for a in \
 done
 ```
 
-## v1.6.0 artifact hashes
+## v1.7.0 artifact hashes
 
 Written by step 2 of the release order above, once the artifacts exist. Until
 that step runs, the digests in this table belong to the previous release.
