@@ -9,7 +9,7 @@ base. *"what would a defender see?"* — for agents.
 
 Agents are being pointed at security work with no ground truth. They
 hallucinate detections and confidently misjudge what is observable. This puts a
-real knowledge base and a real rule evaluator behind four tools, so the answer
+real knowledge base and a real rule evaluator behind five tools, so the answer
 comes from data rather than from recall.
 
 ## Install
@@ -30,8 +30,8 @@ Then point a client at the binary:
 
 It speaks MCP over stdio. Every knowledge base is compiled in, so the server
 makes no network calls and reads no files — including for
-`evaluate_sigma_rule`, which takes rule text inline rather than a directory
-path. An MCP server takes instructions from a model; the safest one has nothing
+`evaluate_sigma_rule` and `check_feasibility`, which take rule and config
+text inline rather than paths. An MCP server takes instructions from a model; the safest one has nothing
 to reach for.
 
 ## Tools
@@ -41,6 +41,7 @@ to reach for.
 | `analyze_command` | What does this command emit, which ATT&CK techniques does it implement, and what would detect it? |
 | `lookup_technique` | What implements T1059.001, and what telemetry does that produce? |
 | `evaluate_sigma_rule` | Would this specific Sigma rule fire on this command — `fires`, `no_fire`, or `indeterminate`? |
+| `check_feasibility` | Given this auditd or Sysmon config, which of these Sigma rules can never fire — `dead`, `live`, `unknown`, or `not_analyzed`, each dead rule cited to the config line? |
 | `describe_coverage` | What does opseclint actually model, and what does it not? |
 
 ## The part that matters
@@ -63,6 +64,12 @@ knowledge base models a bounded set of actions. No finding means nothing modeled
 matched — never that the action is invisible. `describe_coverage` exists so that
 distinction is always resolvable, and every empty result says so and points at
 it.
+
+**`unknown` is not `dead`.** `check_feasibility` answers "could this host's
+config ever feed this rule?" in four values, and only `dead` is a proof. A rule
+whose only feed runs through a filter the analysis cannot resolve reads
+`unknown`; one whose log source the config does not describe reads
+`not_analyzed`. Neither is a blind spot, and the result's `limits` say so.
 
 Every result carries a `summary` in prose and a `limits` list naming what the
 answer does not establish. Neither can force an agent to reason well; what they

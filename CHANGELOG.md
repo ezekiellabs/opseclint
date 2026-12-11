@@ -16,6 +16,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or shared). With `--ci`, exits `1` when any rule is dead now that was not
   dead in the baseline, so a sensor-config pull request can be gated on it.
   A baseline for another platform or sensor is refused. Honors `--json`.
+- **`check_feasibility` in `opseclint-mcp`.** The feasibility analysis as an
+  MCP tool: an auditd `audit.rules` or Sysmon config XML and Sigma rules, all
+  passed as text, in; per-rule `dead` / `live` / `unknown` / `not_analyzed`
+  out, dead rules cited to the config line. Rules for another platform are
+  listed under `skipped` rather than dropped, and every result carries
+  `limits` stating that `unknown` is not dead. The server reads no files, as
+  before.
+- **`opseclint_core::feasibility::RuleSet::add_text`** (and `RuleSet::sort`):
+  load rules from text rather than a directory.
 
 ## [1.7.0] - 2026-12-10
 

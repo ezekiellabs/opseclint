@@ -144,9 +144,29 @@ pub fn load_rules(dir: &Path, product: &str) -> std::io::Result<RuleSet> {
             ingest(&content, &rel, product, &mut set);
         }
     }
-    set.rules
-        .sort_by(|a, b| a.path.cmp(&b.path).then(a.id.cmp(&b.id)));
+    set.sort();
     Ok(set)
+}
+
+impl RuleSet {
+    /// Add the Sigma documents in `content`, as though read from a file at
+    /// `path`, keeping those whose `logsource.product` is `product` — the
+    /// in-memory counterpart of [`load_rules`], for callers that hold rule
+    /// text rather than a directory. Counts as one file scanned. Returns how
+    /// many rules were added; documents for another product are skipped, not
+    /// counted as unreadable. Call [`RuleSet::sort`] once done adding.
+    pub fn add_text(&mut self, path: &str, content: &str, product: &str) -> usize {
+        let before = self.rules.len();
+        self.files_scanned += 1;
+        ingest(content, path, product, self);
+        self.rules.len() - before
+    }
+
+    /// Sort rules by path then id, the order [`load_rules`] returns.
+    pub fn sort(&mut self) {
+        self.rules
+            .sort_by(|a, b| a.path.cmp(&b.path).then(a.id.cmp(&b.id)));
+    }
 }
 
 fn ingest(content: &str, path: &str, product: &str, set: &mut RuleSet) {
