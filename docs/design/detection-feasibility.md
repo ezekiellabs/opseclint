@@ -1,6 +1,6 @@
 # Design: Detection feasibility
 
-**Status:** current for auditd (`--audit-rules`, with Linux `process_creation` behind `--process-creation auditd`) and Sysmon (`--sysmon-config`). Drift (`--diff`), an ATT&CK layer (`--navigator`) and an MCP tool (`check_feasibility`) are on main, unreleased. ESF not started.
+**Status:** current for auditd (`--audit-rules`, with Linux `process_creation` behind `--process-creation auditd`) and Sysmon (`--sysmon-config`). Drift (`--diff`), an ATT&CK layer (`--navigator`) and an MCP tool (`check_feasibility`) shipped in 1.8.0. ESF not started.
 **Scope:** given a ruleset and a description of what a host collects, find the
 rules that can never fire there.
 
