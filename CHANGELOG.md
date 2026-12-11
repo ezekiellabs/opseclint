@@ -6,6 +6,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-11
+
 ### Added
 
 - **`--feasibility --diff BASELINE.json`.** Compare a feasibility run against
@@ -1080,7 +1082,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Human / JSON / SARIF output; a `--ci` gate; `--sigma` enrichment from a real
   SigmaHQ checkout with an on-disk cache; a `--platform` selector.
 
-[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/ezekiellabs/opseclint/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/ezekiellabs/opseclint/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/ezekiellabs/opseclint/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/ezekiellabs/opseclint/compare/v1.4.0...v1.5.0
