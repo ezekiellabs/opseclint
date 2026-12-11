@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--feasibility --diff BASELINE.json`.** Compare a feasibility run against
+  a report saved with `--feasibility --json` and list the rules a change took
+  dead, the ones it brought back, other verdict moves, and rules added to or
+  removed from the ruleset. Each newly dead rule is cited to the config line
+  responsible. Rules are matched by Sigma `id` (by path when the id is missing
+  or shared). With `--ci`, exits `1` when any rule is dead now that was not
+  dead in the baseline, so a sensor-config pull request can be gated on it.
+  A baseline for another platform or sensor is refused. Honors `--json`.
+
 ## [1.7.0] - 2026-12-10
 
 ### Added

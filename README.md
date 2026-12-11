@@ -176,6 +176,7 @@ opseclint script.sh --scaffold       # starter Sigma rule(s) per action (YAML)
 opseclint --sigma ./sigma --verify-detections --platform windows   # do the KB's Sigma claims fire?
 opseclint --feasibility --sigma ./sigma --audit-rules /etc/audit/rules.d   # which rules can never fire here?
 opseclint --feasibility --sigma ./sigma --sysmon-config sysmonconfig.xml  # same, for a Sysmon config
+opseclint --feasibility --sigma ./sigma --sysmon-config new.xml --diff base.json --ci  # did this edit take rules dark?
 opseclint script.sh --ci --threshold 70   # exit 1 if loudest action >= 70
 
 opseclint --telemetry events.json --platform windows-sysmon   # ingest real Sysmon telemetry
@@ -414,6 +415,36 @@ modeled; negated conditions (`is not`, `excludes`, …) never prove anything,
 and event types the config does not mention read `UNKNOWN`. The report notes
 that `process_creation` and `registry_*` can also come from the Security log,
 which a Sysmon config does not describe.
+
+#### Did this config change take anything dark? (`--feasibility --diff`)
+
+Save a feasibility report with `--json`, edit the config, and diff the new run
+against it. Only verdicts that moved are listed, each newly dead rule with the
+config line responsible:
+
+```console
+$ opseclint --feasibility --sigma sigma/rules --sysmon-config sysmonconfig.xml --json > base.json
+$ # ...add <Image condition="end with">\rundll32.exe</Image> to the ProcessCreate excludes...
+$ opseclint --feasibility --sigma sigma/rules --sysmon-config sysmonconfig.xml --diff base.json --ci
+  DEAD 128 → 129  LIVE 1329 → 1328  UNKNOWN 407 → 407
+
+1 rule(s) can no longer fire that could before.
+
+NEWLY DEAD 1 · this change took them dark
+  Suspicious WebDav Client Execution Via Rundll32.EXE (windows/process_creation/…)  LIVE → DEAD
+      ProcessCreate events it needs are excluded (sysmonconfig.xml:85)
+```
+
+Only one of the 86 process-creation rules that mention rundll32 dies, and
+that is the analysis being careful rather than lucky: an exclusion kills a rule
+only when it drops *everything* the rule could match. A rule that also accepts
+an `OriginalFileName` (a renamed copy), keys on `CommandLine` alone, or watches
+rundll32 as the *parent* still has events the exclusion lets through. Rules are
+matched by Sigma `id` (by path when an id is missing or shared), so the same
+diff works across a ruleset update; rules added to the ruleset that are dead
+on arrival are listed too. With `--ci` it exits `1` when any rule is dead now
+that was not dead before, which makes it a pull-request check for a sensor
+config. A baseline for a different platform or sensor is refused.
 
 ### Coverage diff (`--diff`)
 

@@ -204,6 +204,20 @@ jobs:
           test "$(echo "$nothing" | jq '.summary.unknown')" -eq 0
           test "$(echo "$everything" | jq '.summary.dead')" -eq 0
           test "$(echo "$everything" | jq '.summary.live')" -gt 0
+          # --diff: logging nothing after logging everything takes rules dead,
+          # and --ci fails on it; diffing a run against itself changes nothing.
+          echo "$everything" > feas-base.json
+          if ./target/release/opseclint --feasibility --sigma sigma-rules/rules \
+              --sysmon-config tests/fixtures/feasibility/sysmon-log-nothing.xml \
+              --diff feas-base.json --ci --json > feas-diff.json; then
+            echo "::error::--feasibility --diff --ci passed on a config that took rules dead"
+            exit 1
+          fi
+          test "$(jq '.newly_dead | length' feas-diff.json)" -gt 0
+          ./target/release/opseclint --feasibility --sigma sigma-rules/rules \
+            --sysmon-config tests/fixtures/feasibility/sysmon-log-everything.xml \
+            --diff feas-base.json --ci --json > feas-same.json
+          test "$(jq '.newly_dead | length' feas-same.json)" -eq 0
 
   verify-detections:
     name: verify detections
