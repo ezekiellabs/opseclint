@@ -10,7 +10,7 @@ license=('MIT')
 provides=('opseclint')
 conflicts=('opseclint')
 source=("opseclint-${pkgver}.tar.gz::https://github.com/ezekiellabs/opseclint/releases/download/v${pkgver}/opseclint-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
-sha256sums=('902b4ca37acb76374ccd976fe6a463e73e2fca873bb6734c74eeccb8d4bfbfbb')
+sha256sums=('f5b30371eb34fc4bec355d4705a4b0a45821f147b634eb13e1e8e312487982b4')
 
 package() {
     cd "${srcdir}/opseclint-v${pkgver}-x86_64-unknown-linux-gnu"
