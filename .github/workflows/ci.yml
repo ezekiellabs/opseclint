@@ -218,6 +218,11 @@ jobs:
             --sysmon-config tests/fixtures/feasibility/sysmon-log-everything.xml \
             --diff feas-base.json --ci --json > feas-same.json
           test "$(jq '.newly_dead | length' feas-same.json)" -eq 0
+          # --navigator: logging nothing darkens some technique outright.
+          ./target/release/opseclint --feasibility --sigma sigma-rules/rules \
+            --sysmon-config tests/fixtures/feasibility/sysmon-log-nothing.xml \
+            --navigator > feas-layer.json
+          test "$(jq '[.techniques[] | select(.score == 0)] | length' feas-layer.json)" -gt 0
 
   verify-detections:
     name: verify detections

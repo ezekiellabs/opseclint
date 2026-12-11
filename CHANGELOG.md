@@ -16,6 +16,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   or shared). With `--ci`, exits `1` when any rule is dead now that was not
   dead in the baseline, so a sensor-config pull request can be gated on it.
   A baseline for another platform or sensor is refused. Honors `--json`.
+- **`--feasibility --navigator`.** An ATT&CK Navigator layer of a
+  feasibility run: each technique tagged on a checked rule, scored by the
+  share of its rules not proven dead (0 = every checked rule for it is dead),
+  with the dead rules named in the comment. Techniques with no checked rule
+  are left out rather than shown as covered. SwiftOnSecurity's Sysmon config
+  darkens 3 of 277 techniques; a stock `audit.rules` darkens 41 of 46.
 - **`check_feasibility` in `opseclint-mcp`.** The feasibility analysis as an
   MCP tool: an auditd `audit.rules` or Sysmon config XML and Sigma rules, all
   passed as text, in; per-rule `dead` / `live` / `unknown` / `not_analyzed`
@@ -25,6 +31,13 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   before.
 - **`opseclint_core::feasibility::RuleSet::add_text`** (and `RuleSet::sort`):
   load rules from text rather than a directory.
+
+### Changed
+
+- `opseclint_core::feasibility::LoadedRule` gains a `techniques` field (the
+  rule's ATT&CK tags, revoked ids mapped to their replacements). Code that
+  builds a `LoadedRule` with a struct literal needs to set it; the crate's own
+  loaders do.
 
 ## [1.7.0] - 2026-12-10
 

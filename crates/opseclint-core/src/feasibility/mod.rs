@@ -97,6 +97,9 @@ pub struct LoadedRule {
     /// The parsed detection logic; `None` for correlation and filter rules and
     /// for a detection the evaluator could not parse.
     pub rule: Option<DetectionRule>,
+    /// ATT&CK technique ids from the rule's `attack.tNNNN` tags, revoked ids
+    /// mapped to their replacements, in tag order. Empty for an untagged rule.
+    pub techniques: Vec<String>,
 }
 
 /// Every rule for one product under a directory.
@@ -210,6 +213,19 @@ fn ingest(content: &str, path: &str, product: &str, set: &mut RuleSet) {
             RuleKind::Detection => sigma_eval::parse_rule_value(&value),
             _ => None,
         };
+        let mut techniques: Vec<String> = Vec::new();
+        for t in value
+            .get("tags")
+            .and_then(|t| t.as_sequence())
+            .into_iter()
+            .flatten()
+            .filter_map(|t| t.as_str())
+            .filter_map(crate::sigma::technique_from_tag)
+        {
+            if !techniques.contains(&t) {
+                techniques.push(t);
+            }
+        }
         set.rules.push(LoadedRule {
             id: id.to_string(),
             title: title.to_string(),
@@ -222,6 +238,7 @@ fn ingest(content: &str, path: &str, product: &str, set: &mut RuleSet) {
             logsource,
             kind,
             rule,
+            techniques,
         });
     }
 }
