@@ -1,6 +1,6 @@
 # Design: Detection feasibility
 
-**Status:** current for auditd (`--audit-rules`, with Linux `process_creation` behind `--process-creation auditd`) and Sysmon (`--sysmon-config`). ESF not started.
+**Status:** current for auditd (`--audit-rules`, with Linux `process_creation` behind `--process-creation auditd`) and Sysmon (`--sysmon-config`). Drift (`--diff`), an ATT&CK layer (`--navigator`) and an MCP tool (`check_feasibility`) are on main, unreleased. ESF not started.
 **Scope:** given a ruleset and a description of what a host collects, find the
 rules that can never fire there.
 
@@ -259,6 +259,13 @@ release pipeline. It splits out only if people reach for it on its own.
 3. An index field dump as a sensor-agnostic input. It never yields `DEAD`:
    search-time extraction and dynamic mappings mean a field can exist without
    appearing in a mapping.
-4. ESF. For Sysmon: a way to say Security 4688 / 4657 are also collected,
-   and a merge of sysmon-modular's per-technique fragments.
-5. An MCP tool over the same API.
+4. ESF, deprioritized: 67 of SigmaHQ's 69 macOS rules are
+   `process_creation`, so a subscription list would move little. For Sysmon:
+   a way to say Security 4688 / 4657 are also collected, and a merge of
+   sysmon-modular's per-technique fragments.
+5. ~~An MCP tool over the same API.~~ Done: `check_feasibility` in
+   `opseclint-mcp`, taking config and rule text inline.
+6. ~~Config drift and a technique view.~~ Done: `--diff BASELINE.json`
+   compares against a saved `--json` report (`--ci` fails on newly dead
+   rules), and `--navigator` emits an ATT&CK layer scored by the share of
+   each technique's checked rules not proven dead.
