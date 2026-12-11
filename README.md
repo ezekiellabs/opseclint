@@ -177,6 +177,7 @@ opseclint --sigma ./sigma --verify-detections --platform windows   # do the KB's
 opseclint --feasibility --sigma ./sigma --audit-rules /etc/audit/rules.d   # which rules can never fire here?
 opseclint --feasibility --sigma ./sigma --sysmon-config sysmonconfig.xml  # same, for a Sysmon config
 opseclint --feasibility --sigma ./sigma --sysmon-config new.xml --diff base.json --ci  # did this edit take rules dark?
+opseclint --feasibility --sigma ./sigma --sysmon-config sysmonconfig.xml --navigator > dark.json  # ATT&CK layer of dead techniques
 opseclint script.sh --ci --threshold 70   # exit 1 if loudest action >= 70
 
 opseclint --telemetry events.json --platform windows-sysmon   # ingest real Sysmon telemetry
@@ -445,6 +446,23 @@ diff works across a ruleset update; rules added to the ruleset that are dead
 on arrival are listed too. With `--ci` it exits `1` when any rule is dead now
 that was not dead before, which makes it a pull-request check for a sensor
 config. A baseline for a different platform or sensor is refused.
+
+#### Which techniques go dark? (`--feasibility --navigator`)
+
+Add `--navigator` to get an [ATT&CK Navigator](https://mitre-attack.github.io/attack-navigator/)
+layer instead of the report. Each technique tagged on a checked rule is scored
+by the share of its rules *not* proven dead, so `0` (red) means every checked
+rule for it can never fire under this config; the comment lists the dead
+rules. Against the pinned SigmaHQ ruleset, SwiftOnSecurity's Sysmon config
+darkens 3 of 277 techniques outright (`T1027.002`, `T1055.011`, `T1129`, each
+through `ImageLoad` or `ProcessAccess` being off), and a stock distribution
+`audit.rules` darkens 41 of the 46 techniques its auditd rules cover. A
+technique missing from the layer had no rule checked, which is not the same
+as covered.
+
+```console
+$ opseclint --feasibility --sigma sigma/rules --sysmon-config sysmonconfig.xml --navigator > dark.json
+```
 
 ### Coverage diff (`--diff`)
 

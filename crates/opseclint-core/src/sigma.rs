@@ -144,7 +144,7 @@ fn level_rank(level: &str) -> u8 {
 /// A revoked id comes back as its replacement, so a ruleset tagged before
 /// ATT&CK v19 (`attack.t1070.002`) and one tagged after (`attack.t1685.006`)
 /// both index under the id the knowledge base uses.
-fn technique_from_tag(tag: &str) -> Option<String> {
+pub(crate) fn technique_from_tag(tag: &str) -> Option<String> {
     let rest = tag.strip_prefix("attack.")?;
     // Must look like t<digits>[.<digits>].
     if !rest.chars().next()?.eq_ignore_ascii_case(&'t') {

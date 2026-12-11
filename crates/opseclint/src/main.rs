@@ -81,7 +81,9 @@ struct Cli {
     sarif: bool,
 
     /// Emit an ATT&CK Navigator layer (JSON) of the techniques surfaced, scored
-    /// by detectability. Import at mitre-attack.github.io/attack-navigator.
+    /// by detectability. With --feasibility, scores each technique by the share
+    /// of its checked rules not proven dead (0 = all dead). Import at
+    /// mitre-attack.github.io/attack-navigator.
     #[arg(long, conflicts_with_all = ["json", "sarif", "diff", "coverage_gaps", "check_rule"], help_heading = "Output")]
     navigator: bool,
 
@@ -192,7 +194,7 @@ struct Cli {
     #[arg(
         long,
         requires = "sigma",
-        conflicts_with_all = ["sarif", "navigator", "coverage_gaps", "check_rule", "scaffold", "verify_detections", "telemetry"],
+        conflicts_with_all = ["sarif", "coverage_gaps", "check_rule", "scaffold", "verify_detections", "telemetry"],
         help_heading = "Modes"
     )]
     feasibility: bool,
@@ -490,6 +492,18 @@ fn run_feasibility(cli: &Cli) -> ExitCode {
     let results = feasibility::assess(cfg.as_ref(), &set);
     if let Some(baseline_path) = &cli.diff {
         return run_feasibility_diff(cli, baseline_path, platform, cfg.as_ref(), &results);
+    }
+    if cli.navigator {
+        println!(
+            "{}",
+            navigator::render_feasibility(platform, cfg.kind(), &results)
+        );
+        let dead = feasibility::dead_count(&results);
+        return if cli.ci && dead > 0 {
+            ExitCode::from(1)
+        } else {
+            ExitCode::SUCCESS
+        };
     }
     if cli.json {
         println!(
