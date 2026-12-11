@@ -14,6 +14,7 @@
 mod coverage;
 mod diff;
 mod feasibility;
+mod feasibility_diff;
 mod navigator;
 mod report;
 mod sarif;
@@ -191,7 +192,7 @@ struct Cli {
     #[arg(
         long,
         requires = "sigma",
-        conflicts_with_all = ["sarif", "navigator", "coverage_gaps", "check_rule", "scaffold", "verify_detections", "diff", "telemetry"],
+        conflicts_with_all = ["sarif", "navigator", "coverage_gaps", "check_rule", "scaffold", "verify_detections", "telemetry"],
         help_heading = "Modes"
     )]
     feasibility: bool,
@@ -233,7 +234,9 @@ struct Cli {
 
     /// Compare this run against a previously saved --json report and show the
     /// coverage delta. On its own, diffs findings (added / removed / changed);
-    /// with --coverage-gaps, diffs blind spots (closed / opened). Honors --json.
+    /// with --coverage-gaps, diffs blind spots (closed / opened); with
+    /// --feasibility, diffs verdicts against a saved --feasibility --json
+    /// report (newly DEAD / no longer DEAD). Honors --json.
     #[arg(
         long,
         value_name = "BASELINE.json",
@@ -485,6 +488,9 @@ fn run_feasibility(cli: &Cli) -> ExitCode {
         }
     };
     let results = feasibility::assess(cfg.as_ref(), &set);
+    if let Some(baseline_path) = &cli.diff {
+        return run_feasibility_diff(cli, baseline_path, platform, cfg.as_ref(), &results);
+    }
     if cli.json {
         println!(
             "{}",
@@ -501,6 +507,58 @@ fn run_feasibility(cli: &Cli) -> ExitCode {
     if cli.ci && dead > 0 {
         if !cli.json {
             eprintln!("\nopseclint: CI gate failed — {dead} rule(s) can never fire");
+        }
+        return ExitCode::from(1);
+    }
+    ExitCode::SUCCESS
+}
+
+/// `--feasibility --diff`: compare this run's verdicts against a saved
+/// `--feasibility --json` report. With --ci, fails when a rule is dead now that
+/// was not dead (or not present) in the baseline.
+fn run_feasibility_diff(
+    cli: &Cli,
+    baseline_path: &str,
+    platform: &str,
+    cfg: &dyn opseclint_core::feasibility::Collection,
+    results: &[(
+        &opseclint_core::feasibility::LoadedRule,
+        opseclint_core::feasibility::Assessment,
+    )],
+) -> ExitCode {
+    let baseline: feasibility_diff::Baseline = match std::fs::read_to_string(baseline_path)
+        .map_err(|e| e.to_string())
+        .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+    {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!(
+                "opseclint: could not read baseline '{baseline_path}': {e} \
+                 (expected a file saved with --feasibility --json)"
+            );
+            return ExitCode::from(2);
+        }
+    };
+    let delta =
+        match feasibility_diff::compute(&baseline, platform, cfg.kind(), cfg.files(), results) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("opseclint: cannot diff against '{baseline_path}': {e}");
+                return ExitCode::from(2);
+            }
+        };
+    if cli.json {
+        println!("{}", feasibility_diff::render_json(&delta));
+    } else {
+        let color = !cli.no_color && std::io::stdout().is_terminal();
+        print!("{}", feasibility_diff::render(&delta, baseline_path, color));
+    }
+    let regressions = delta.regressions();
+    if cli.ci && regressions > 0 {
+        if !cli.json {
+            eprintln!(
+                "\nopseclint: CI gate failed — {regressions} rule(s) went dead since the baseline"
+            );
         }
         return ExitCode::from(1);
     }
