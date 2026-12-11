@@ -728,7 +728,10 @@ Honest about what isn't done yet:
   the `sysinfo` a rule asks after. `key` is the tag on the host's own audit
   rule. Guessing any of the three would refute rules that really do fire;
   recorded telemetry resolves the first two.
-- **`--feasibility` reads auditd and Sysmon configs.** ESF is next. Linux
+- **`--feasibility` reads auditd and Sysmon configs, not ESF.** ESF is
+  deprioritized: 67 of SigmaHQ's 69 macOS rules are `process_creation`, so a
+  subscription list would move little. An index-field dump is not started
+  either. Linux
   `process_creation` is assessed only with `--process-creation auditd`, and
   only through auditd; a host that feeds it from another sensor still reads
   `NOT-ANALYZED`.
