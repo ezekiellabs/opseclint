@@ -1,10 +1,11 @@
-//! The MCP server: four tools over opseclint's knowledge base.
+//! The MCP server: five tools over opseclint's knowledge base.
 //!
 //! Every knowledge base is embedded in `opseclint-core` and loaded once at
 //! startup, so no tool touches the filesystem or the network. That is partly
 //! speed and mostly blast radius: an MCP server takes instructions from a model,
 //! and the safest server is one with nothing to reach for. `evaluate_sigma_rule`
-//! takes rule text inline rather than a directory path for the same reason.
+//! and `check_feasibility` take rule and config text inline rather than paths
+//! for the same reason.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -44,6 +45,12 @@ to see what is actually modeled before concluding anything from an absence.
 3. Detectability is not risk. The 0-100 score says how loudly an action \
 surfaces in telemetry. A quiet action is not a safe one and a loud one is not \
 a dangerous one.
+
+4. `check_feasibility` is four-valued, and only `dead` is a proof. Given a \
+sensor config and Sigma rules, `dead` means the config provably never produces \
+what the rule needs; `unknown` means only filtered collection could feed it, \
+which is NOT dead; `not_analyzed` means the rule was never checked. Do not \
+report an `unknown` or `not_analyzed` rule as one that cannot fire.
 
 Every result carries a `summary` and a `limits` list. They state what the \
 answer does not establish. Carry them into whatever you report.
@@ -91,6 +98,28 @@ pub struct CoverageArgs {
     /// Restrict to one platform. Omit to describe all three.
     pub platform: Option<PlatformArg>,
 }
+
+/// Arguments to `check_feasibility`.
+#[derive(Debug, serde::Deserialize, JsonSchema)]
+pub struct FeasibilityArgs {
+    /// Which sensor `config` configures.
+    pub sensor: SensorArg,
+    /// The full text of the sensor config: an `audit.rules` file for auditd,
+    /// a Sysmon configuration XML for sysmon.
+    pub config: String,
+    /// Sigma rules to check, each the full YAML text of one rule file. Rules
+    /// for another platform than the sensor's are listed under `skipped`.
+    pub rules: Vec<String>,
+    /// auditd only: whether this pipeline feeds Linux `process_creation`
+    /// rules from auditd execve records. Default false, in which case those
+    /// rules read `not_analyzed`.
+    #[serde(default)]
+    pub process_creation_from_auditd: bool,
+}
+
+/// Bounds on `check_feasibility` input, so one call cannot pin the server.
+const MAX_FEASIBILITY_RULES: usize = 5000;
+const MAX_FEASIBILITY_CONFIG: usize = 4 * 1024 * 1024;
 
 /// Whether `id` is a well-formed ATT&CK technique id: `T` then four digits,
 /// optionally `.` then three more. Expects an already-uppercased, trimmed
@@ -411,6 +440,137 @@ impl Opseclint {
         }))
     }
 
+    /// Which rules can never fire under a sensor config.
+    #[tool(
+        name = "check_feasibility",
+        description = "Given a sensor config (auditd audit.rules or a Sysmon config XML) and Sigma rules as text, report which rules can never fire because the config never produces the records they need. FOUR-VALUED: dead (proven), live (records collected; can fire, not will), unknown (filtered collection only — NOT dead), not_analyzed (not checked). Each dead rule cites the config line responsible. `dead` is a floor: never report an `unknown` rule as blind."
+    )]
+    fn check_feasibility(
+        &self,
+        Parameters(args): Parameters<FeasibilityArgs>,
+    ) -> Result<Json<FeasibilityOutput>, ErrorData> {
+        use opseclint_core::feasibility::{
+            Collection, RuleSet, Summary, auditd::AuditConfig, sysmon::SysmonConfig,
+        };
+        if args.config.len() > MAX_FEASIBILITY_CONFIG {
+            return Err(ErrorData::invalid_params(
+                format!("`config` is larger than {MAX_FEASIBILITY_CONFIG} bytes"),
+                None,
+            ));
+        }
+        if args.rules.len() > MAX_FEASIBILITY_RULES {
+            return Err(ErrorData::invalid_params(
+                format!("at most {MAX_FEASIBILITY_RULES} rules per call"),
+                None,
+            ));
+        }
+        let (cfg, product, platform): (Box<dyn Collection>, &str, &str) = match args.sensor {
+            SensorArg::Auditd => (
+                Box::new(
+                    AuditConfig::parse("audit.rules", &args.config)
+                        .with_process_creation(args.process_creation_from_auditd),
+                ),
+                "linux",
+                "Linux",
+            ),
+            SensorArg::Sysmon => {
+                if args.process_creation_from_auditd {
+                    return Err(ErrorData::invalid_params(
+                        "`process_creation_from_auditd` applies to the auditd sensor only",
+                        None,
+                    ));
+                }
+                let c = SysmonConfig::parse("sysmonconfig.xml", &args.config).map_err(|e| {
+                    ErrorData::invalid_params(
+                        format!("could not read the Sysmon config: {e}"),
+                        None,
+                    )
+                })?;
+                (Box::new(c), "windows", "Windows")
+            }
+        };
+
+        let mut set = RuleSet::default();
+        let mut skipped = Vec::new();
+        for (i, text) in args.rules.iter().enumerate() {
+            let name = format!("rules[{i}]");
+            let unreadable = set.unreadable;
+            if set.add_text(&name, text, product) == 0 {
+                skipped.push(if set.unreadable > unreadable {
+                    format!("{name}: not a Sigma rule with an `id` and a `title`")
+                } else {
+                    format!("{name}: logsource.product is not {product}; not checked against this config")
+                });
+            }
+        }
+
+        let assessed: Vec<_> = set.rules.iter().map(|r| (r, cfg.assess(r))).collect();
+        let s = Summary::of(assessed.iter().map(|(_, a)| a));
+        let rules = assessed
+            .iter()
+            .map(|(r, a)| FeasibilityRuleOut {
+                title: r.title.clone(),
+                id: r.id.clone(),
+                logsource: r.logsource.label(),
+                verdict: a.verdict.into(),
+                reasons: a
+                    .reasons
+                    .iter()
+                    .map(|x| match &x.cite {
+                        Some(c) => format!("{} ({c})", x.summary),
+                        None => x.summary.clone(),
+                    })
+                    .collect(),
+            })
+            .collect();
+
+        let analyzed = s.total - s.not_analyzed;
+        let summary = if analyzed == 0 {
+            format!(
+                "None of the {} loaded rule(s) read a log source this {} config describes, so nothing was checked. That says nothing about whether they can fire.",
+                s.total,
+                cfg.kind()
+            )
+        } else {
+            format!(
+                "At least {} of {analyzed} {platform} rule(s) checked can never fire with this {} config; {} can (records collected), and {} are unknown — not dead, only filtered collection could feed them. {} other rule(s) were not analyzed.",
+                s.dead,
+                cfg.kind(),
+                s.live,
+                s.unknown,
+                s.not_analyzed
+            )
+        };
+        let mut limits: Vec<String> = FEASIBILITY_LIMITS.iter().map(|l| l.to_string()).collect();
+        if !cfg.unmodeled_filters().is_empty() {
+            limits.push(format!(
+                "{} config filter(s) that drop a slice of events were not compared against rule content (e.g. {}); they never make a rule dead.",
+                cfg.unmodeled_filters().len(),
+                cfg.unmodeled_filters()[0]
+            ));
+        }
+
+        Ok(Json(FeasibilityOutput {
+            summary,
+            sensor: args.sensor,
+            counts: FeasibilityCounts {
+                dead: s.dead,
+                live: s.live,
+                unknown: s.unknown,
+                not_analyzed: s.not_analyzed,
+            },
+            rules,
+            skipped,
+            config_warnings: cfg
+                .warnings()
+                .iter()
+                .map(|(c, m)| format!("{c}: {m}"))
+                .collect(),
+            notes: cfg.notes(),
+            limits,
+        }))
+    }
+
     /// Report what the knowledge base actually models.
     #[tool(
         name = "describe_coverage",
@@ -614,11 +774,99 @@ detection:
             .is_empty()
         );
         assert!(
+            !feasibility(SensorArg::Auditd, "", &[IMAGE_KEYED])
+                .limits
+                .is_empty()
+        );
+        assert!(
             !s.describe_coverage(Parameters(CoverageArgs { platform: None }))
                 .0
                 .limits
                 .is_empty()
         );
+    }
+
+    // --- check_feasibility --------------------------------------------------
+
+    fn feasibility(sensor: SensorArg, config: &str, rules: &[&str]) -> FeasibilityOutput {
+        server()
+            .check_feasibility(Parameters(FeasibilityArgs {
+                sensor,
+                config: config.into(),
+                rules: rules.iter().map(|r| r.to_string()).collect(),
+                process_creation_from_auditd: false,
+            }))
+            .expect("valid input")
+            .0
+    }
+
+    const SYSMON_EXCLUDES_RUNDLL: &str = "<Sysmon>\n<EventFiltering>\n<RuleGroup groupRelation=\"or\">\n\
+        <ProcessCreate onmatch=\"exclude\">\n<Image condition=\"image\">certutil.exe</Image>\n\
+        </ProcessCreate>\n</RuleGroup>\n</EventFiltering>\n</Sysmon>\n";
+
+    #[test]
+    fn feasibility_cites_the_excluding_line_and_carries_limits() {
+        let out = feasibility(SensorArg::Sysmon, SYSMON_EXCLUDES_RUNDLL, &[IMAGE_KEYED]);
+        assert_eq!(out.counts.dead, 1, "{out:?}");
+        assert_eq!(out.rules[0].verdict, FeasibilityVerdictOut::Dead);
+        assert!(
+            out.rules[0].reasons[0].contains("sysmonconfig.xml:5"),
+            "{:?}",
+            out.rules[0].reasons
+        );
+        assert!(
+            out.summary.starts_with("At least 1 of 1"),
+            "{}",
+            out.summary
+        );
+        assert!(out.limits.iter().any(|l| l.contains("floor")));
+        assert!(
+            !out.notes.is_empty(),
+            "the Sysmon-only-source note is stated"
+        );
+    }
+
+    #[test]
+    fn feasibility_skips_another_platforms_rule_and_says_so() {
+        let linux = "title: L\nid: l\nlogsource: { product: linux, service: auditd }\n\
+                     detection:\n  sel:\n    type: EXECVE\n  condition: sel\n";
+        let out = feasibility(
+            SensorArg::Sysmon,
+            SYSMON_EXCLUDES_RUNDLL,
+            &[linux, "not: a rule"],
+        );
+        assert!(out.rules.is_empty());
+        assert_eq!(out.skipped.len(), 2, "{:?}", out.skipped);
+        assert!(out.skipped[0].contains("not windows"), "{:?}", out.skipped);
+        assert!(
+            out.summary.contains("nothing was checked"),
+            "{}",
+            out.summary
+        );
+    }
+
+    #[test]
+    fn feasibility_auditd_reads_an_unlogged_record_type_as_dead() {
+        let rule = "title: Audio\nid: a\nlogsource: { product: linux, service: auditd }\n\
+                    detection:\n  sel:\n    type: EXECVE\n    a0: arecord\n  condition: sel\n";
+        let out = feasibility(SensorArg::Auditd, "-w /etc/passwd -p wa\n", &[rule]);
+        assert_eq!(out.counts.dead, 1, "{out:?}");
+        let out = feasibility(SensorArg::Auditd, "-a always,exit -S execve\n", &[rule]);
+        assert_eq!(out.counts.live, 1, "{out:?}");
+    }
+
+    #[test]
+    fn feasibility_refuses_a_bad_sysmon_config_rather_than_answering() {
+        let err = server()
+            .check_feasibility(Parameters(FeasibilityArgs {
+                sensor: SensorArg::Sysmon,
+                config: "<not xml".into(),
+                rules: vec![IMAGE_KEYED.into()],
+                process_creation_from_auditd: false,
+            }))
+            .err()
+            .expect("a malformed config is refused");
+        assert!(err.message.contains("Sysmon config"), "{err:?}");
     }
 
     // --- tool behaviour -----------------------------------------------------

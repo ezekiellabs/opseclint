@@ -623,9 +623,11 @@ cargo install opseclint-mcp
 }
 ```
 
-Four tools: `analyze_command`, `lookup_technique`, `evaluate_sigma_rule`, and
+Five tools: `analyze_command`, `lookup_technique`, `evaluate_sigma_rule`,
+`check_feasibility` (the `--feasibility` analysis: an auditd or Sysmon config
+plus Sigma rules in, `dead` / `live` / `unknown` / `not_analyzed` out), and
 `describe_coverage`. It speaks stdio, makes no network calls, and reads no
-files — rules are passed inline rather than by path.
+files — rules and configs are passed inline rather than by path.
 
 The three-valued caveat above becomes the whole design here. Agents amplify
 whatever they are given, so an `indeterminate` silently rounded to "not

@@ -286,3 +286,105 @@ pub fn no_match_limit(platform: &str, modeled: usize) -> String {
         "No modeled action matched. The {platform} knowledge base models {modeled} actions; an absent finding means this input is outside that set, and is NOT evidence that the action is invisible or undetected. Call describe_coverage to see what is modeled."
     )
 }
+
+/// The sensor a feasibility config is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SensorArg {
+    /// Linux auditd: `config` is an `audit.rules` file (for a `rules.d`
+    /// directory, its `*.rules` files concatenated in name order).
+    Auditd,
+    /// Windows Sysmon: `config` is a Sysmon configuration XML.
+    Sysmon,
+}
+
+/// The four-valued feasibility verdict. Deliberately not a boolean: only
+/// `dead` is a proof, and the other three each mean something different.
+#[derive(Debug, Clone, Copy, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FeasibilityVerdictOut {
+    /// Provably cannot fire with this config: every path through the rule's
+    /// condition needs a record the config never produces.
+    Dead,
+    /// The records some path needs are collected without filtering. The rule
+    /// *can* fire — not that it *will*, and not that its logic is any good.
+    Live,
+    /// **Not dead.** Every path runs through filtered collection this analysis
+    /// cannot resolve. Reporting this as "cannot fire" or "blind" is wrong.
+    Unknown,
+    /// The rule was never checked: it reads a log source this config does not
+    /// describe, or its detection could not be parsed. Says nothing either way.
+    NotAnalyzed,
+}
+
+impl From<opseclint_core::feasibility::Verdict> for FeasibilityVerdictOut {
+    fn from(v: opseclint_core::feasibility::Verdict) -> Self {
+        use opseclint_core::feasibility::Verdict;
+        match v {
+            Verdict::Dead => FeasibilityVerdictOut::Dead,
+            Verdict::Live => FeasibilityVerdictOut::Live,
+            Verdict::Unknown => FeasibilityVerdictOut::Unknown,
+            Verdict::NotAnalyzed => FeasibilityVerdictOut::NotAnalyzed,
+        }
+    }
+}
+
+/// One rule's feasibility.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct FeasibilityRuleOut {
+    /// The rule's title.
+    pub title: String,
+    /// The rule's UUID.
+    pub id: String,
+    /// `product/category/service` from the rule's `logsource`.
+    pub logsource: String,
+    /// The verdict. See [`FeasibilityVerdictOut`] before reducing it.
+    pub verdict: FeasibilityVerdictOut,
+    /// Why, each cited to the config line responsible where one is
+    /// (`sysmonconfig.xml:85`). A reason about something *absent* has none.
+    pub reasons: Vec<String>,
+}
+
+/// Verdict counts.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct FeasibilityCounts {
+    /// Provably dead. A floor, not an exact count.
+    pub dead: usize,
+    /// Collected without filtering.
+    pub live: usize,
+    /// Not provably dead; filtered collection only.
+    pub unknown: usize,
+    /// Not checked against this config.
+    pub not_analyzed: usize,
+}
+
+/// The result of `check_feasibility`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct FeasibilityOutput {
+    /// A prose statement of the result and its standing. Read it first.
+    pub summary: String,
+    /// The sensor the config was read as.
+    pub sensor: SensorArg,
+    /// Verdict counts over the rules that were loaded.
+    pub counts: FeasibilityCounts,
+    /// Every loaded rule, in input order.
+    pub rules: Vec<FeasibilityRuleOut>,
+    /// Inputs in `rules` that were not loaded, and why (another platform's
+    /// rule, or not a Sigma rule with an `id` and `title`).
+    pub skipped: Vec<String>,
+    /// Config lines that could not be understood. Never used as evidence that
+    /// a rule is dead.
+    pub config_warnings: Vec<String>,
+    /// Assumptions behind the verdicts, stated by the config model.
+    pub notes: Vec<String>,
+    /// What this answer does not establish.
+    pub limits: Vec<String>,
+}
+
+/// The limits every feasibility result carries.
+pub const FEASIBILITY_LIMITS: [&str; 4] = [
+    "`dead` is a floor: anything this analysis cannot prove reads `unknown`. Never report an `unknown` rule as unable to fire.",
+    "`live` means the records a rule needs are collected, not that the rule will fire on anything, and not that the rule is any good.",
+    "This reads the config text given, not what the host actually runs. A config that is not deployed, or deployed differently, changes every verdict.",
+    "Another source can feed the same log source (the Windows Security log for process creation, a different Linux sensor). A rule dead under this config may still be fed elsewhere.",
+];
