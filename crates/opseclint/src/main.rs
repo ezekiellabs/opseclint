@@ -13,6 +13,7 @@
 
 mod coverage;
 mod diff;
+mod explain;
 mod feasibility;
 mod feasibility_diff;
 mod navigator;
@@ -149,6 +150,34 @@ struct Cli {
         help_heading = "Modes"
     )]
     check_rule: Option<String>,
+
+    /// Explain one Sigma rule: the ways its condition can be satisfied (and
+    /// which fields each needs that a command line cannot carry), the
+    /// knowledge base's attack commands it fires on, and what it hits in a
+    /// built-in benign corpus. The platform comes from the rule's
+    /// logsource.product, else --platform. Honors --json; with --ci, fails
+    /// when the rule fires on any benign line.
+    #[arg(
+        long,
+        value_name = "RULE.yml",
+        conflicts_with_all = [
+            "command", "path", "telemetry", "check_rule", "coverage_gaps", "scaffold",
+            "verify_detections", "feasibility", "diff", "sarif", "navigator", "sigma",
+        ],
+        help_heading = "Modes"
+    )]
+    explain: Option<String>,
+
+    /// With --explain: a file of your own known-benign command lines (one per
+    /// line, `#` comments allowed) to measure the rule's false-positive
+    /// surface against, alongside the built-in corpus.
+    #[arg(
+        long,
+        value_name = "FILE",
+        requires = "explain",
+        help_heading = "Modes"
+    )]
+    benign: Option<String>,
 
     /// Report coverage gaps: actions whose techniques have rules in --sigma but
     /// where none actually fire. Requires --sigma. Honors --json and --diff.
@@ -317,6 +346,79 @@ fn run_check_rule(cli: &Cli, rule_path: &str, input: &str) -> ExitCode {
         }
     }
 
+    ExitCode::SUCCESS
+}
+
+/// `--explain`: describe one Sigma rule and measure what it fires on.
+fn run_explain(cli: &Cli, rule_path: &str) -> ExitCode {
+    use opseclint_core::explain as core_explain;
+    let yaml = match std::fs::read_to_string(rule_path) {
+        Ok(y) => y,
+        Err(e) => {
+            eprintln!("opseclint: could not read rule '{rule_path}': {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let ex = match core_explain::explain(&yaml, cli.platform) {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("opseclint: could not explain '{rule_path}': {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let kb = match kb::load(ex.platform) {
+        Ok(k) => k,
+        Err(e) => {
+            eprintln!("opseclint: failed to load knowledge base: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let user = match &cli.benign {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(text) => {
+                let lines = text
+                    .lines()
+                    .enumerate()
+                    .map(|(i, l)| (format!("{path}:{}", i + 1), l.to_string()));
+                Some((
+                    path.clone(),
+                    core_explain::run_corpus(&ex.rule, lines, ex.platform),
+                ))
+            }
+            Err(e) => {
+                eprintln!("opseclint: could not read --benign '{path}': {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => None,
+    };
+    let benign = core_explain::run_corpus(
+        &ex.rule,
+        core_explain::benign_corpus(ex.platform)
+            .iter()
+            .map(|l| ("benign".to_string(), (*l).to_string())),
+        ex.platform,
+    );
+    let report = explain::Report {
+        known: core_explain::known_actions(&ex.rule, &kb, ex.platform),
+        known_total: kb.entries.len(),
+        benign,
+        user,
+        explanation: ex,
+    };
+    if cli.json {
+        println!("{}", explain::render_json(&report));
+    } else {
+        let color = !cli.no_color && std::io::stdout().is_terminal();
+        print!("{}", explain::render(&report, color));
+    }
+    let fps = report.false_positives();
+    if cli.ci && fps > 0 {
+        if !cli.json {
+            eprintln!("\nopseclint: CI gate failed — the rule fires on {fps} benign line(s)");
+        }
+        return ExitCode::from(1);
+    }
     ExitCode::SUCCESS
 }
 
@@ -585,6 +687,11 @@ fn main() -> ExitCode {
     // --feasibility reads a ruleset and a sensor config; no command input.
     if cli.feasibility {
         return run_feasibility(&cli);
+    }
+
+    // --explain reads one rule file; its corpora are built in (or --benign).
+    if let Some(rule_path) = &cli.explain {
+        return run_explain(&cli, rule_path);
     }
 
     // --verify-detections audits the knowledge base itself; it needs no input,

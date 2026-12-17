@@ -210,6 +210,105 @@ pub struct EvaluateOutput {
     pub limits: Vec<String>,
 }
 
+/// One way an explained rule can fire.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ShapeOut {
+    /// Searches (by name) that must match.
+    pub requires: Vec<String>,
+    /// Searches that must not match.
+    pub excludes: Vec<String>,
+    /// Host-only fields the required searches read. Non-empty means a
+    /// command line cannot settle this shape.
+    pub host_fields: Vec<String>,
+    /// Host-only fields the excluding searches read. A line those filters'
+    /// command-line parts match stays undecided.
+    pub filter_host_fields: Vec<String>,
+    /// Modifiers in this shape opseclint does not evaluate.
+    pub unevaluable_modifiers: Vec<String>,
+    /// Whether every clause this shape reads is decidable from a command line.
+    pub decidable_from_command_line: bool,
+    /// A command line the evaluator confirms fires the rule through this
+    /// shape. Absent means none could be built, NOT that the shape is
+    /// unreachable.
+    pub example: Option<String>,
+}
+
+/// A corpus line an explained rule fires on.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CorpusHitOut {
+    /// Where the line came from: a knowledge-base action id, `benign`, or
+    /// `input:N` for the caller's own lines.
+    pub source: String,
+    /// The command line.
+    pub line: String,
+}
+
+/// A rule evaluated against a corpus of command lines.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CorpusOut {
+    /// Commands evaluated.
+    pub evaluated: usize,
+    /// Lines the rule fires on.
+    pub fires: Vec<CorpusHitOut>,
+    /// Commands the rule definitely does not fire on.
+    pub no_fire: usize,
+    /// Commands that could not be decided. NOT spared: undecided.
+    pub indeterminate: usize,
+    /// Host-only fields that left commands undecided.
+    pub missing_fields: Vec<String>,
+}
+
+impl From<opseclint_core::explain::CorpusRun> for CorpusOut {
+    fn from(r: opseclint_core::explain::CorpusRun) -> Self {
+        CorpusOut {
+            evaluated: r.evaluated,
+            fires: r
+                .fires
+                .into_iter()
+                .map(|h| CorpusHitOut {
+                    source: h.source,
+                    line: h.line,
+                })
+                .collect(),
+            no_fire: r.no_fire,
+            indeterminate: r.indeterminate,
+            missing_fields: r.missing_fields,
+        }
+    }
+}
+
+/// The result of `explain_sigma_rule`.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ExplainOutput {
+    /// A prose statement of what the rule keys on and what it hit. Read it
+    /// first.
+    pub summary: String,
+    /// The rule's UUID.
+    pub rule_id: String,
+    /// The rule's title.
+    pub rule_title: String,
+    /// The platform the rule was evaluated under.
+    pub platform: String,
+    /// The rule's `condition`, as written.
+    pub condition: String,
+    /// The ways the rule can fire.
+    pub shapes: Vec<ShapeOut>,
+    /// More shapes exist than were listed.
+    pub shapes_truncated: bool,
+    /// Names the condition uses that no search defines (they never match).
+    pub undefined_searches: Vec<String>,
+    /// The knowledge base's modeled attack commands, evaluated.
+    pub known_actions: CorpusOut,
+    /// The built-in benign corpus, evaluated.
+    pub benign_corpus: CorpusOut,
+    /// The caller's `benign_commands`, evaluated, when given.
+    pub your_commands: Option<CorpusOut>,
+    /// The rule author's own `falsepositives:` list.
+    pub author_falsepositives: Vec<String>,
+    /// What this answer does not establish.
+    pub limits: Vec<String>,
+}
+
 /// One modeled action, as returned by a technique lookup.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ActionOut {
