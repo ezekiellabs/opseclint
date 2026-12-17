@@ -1,0 +1,65 @@
+name: ezekiel index
+
+# Computes the Ezekiel Index on a schedule: across the public SigmaHQ ruleset
+# and the sensor configs listed in index/sources.json, how much of ATT&CK can
+# a rule fire on? Methodology: docs/design/ezekiel-index.md.
+#
+# The scheduled run moves every git source to upstream HEAD (--latest) and
+# records the commits it resolved inside index.json, so any result can be
+# re-run exactly with `scripts/ezekiel-index.sh --from index.json`. A manual
+# run can choose the pinned inputs instead.
+#
+# This workflow publishes nothing. The result is a build artifact; putting a
+# number in front of people is a separate, deliberate step.
+#
+# Scheduled workflows only run from the default branch, and GitHub disables
+# them after 60 days without repository activity.
+
+on:
+  schedule:
+    - cron: '23 7 1 * *'
+  workflow_dispatch:
+    inputs:
+      revisions:
+        description: 'Which revisions to score'
+        type: choice
+        options:
+          - latest
+          - pinned
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  index:
+    name: compute the index
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Compute the index
+        env:
+          WHICH: ${{ github.event.inputs.revisions || 'latest' }}
+        run: |
+          args=(--out ezekiel-index)
+          [ "$WHICH" = latest ] && args+=(--latest)
+          scripts/ezekiel-index.sh "${args[@]}"
+          cat ezekiel-index/INDEX.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the result
+        uses: actions/upload-artifact@v7
+        with:
+          name: ezekiel-index-${{ github.run_id }}
+          path: ezekiel-index/
+          if-no-files-found: error
+          retention-days: 90

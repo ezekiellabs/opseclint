@@ -21,6 +21,9 @@ struct JsonRule<'a> {
     level: &'a str,
     path: &'a str,
     logsource: &'a opseclint_core::feasibility::LogSource,
+    /// ATT&CK technique ids from the rule's tags, revoked ids mapped to their
+    /// replacements. Empty for an untagged rule.
+    techniques: &'a [String],
     verdict: Verdict,
     reasons: &'a [Reason],
 }
@@ -150,6 +153,7 @@ pub fn render_json(
                 level: &r.level,
                 path: &r.path,
                 logsource: &r.logsource,
+                techniques: &r.techniques,
                 verdict: a.verdict,
                 reasons: &a.reasons,
             })
@@ -385,7 +389,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("a.yml"),
-            "title: Audio Capture\nid: a\nlogsource:\n  product: linux\n  service: auditd\n\
+            "title: Audio Capture\nid: a\ntags:\n  - attack.t1123\nlogsource:\n  product: linux\n  service: auditd\n\
              detection:\n  sel:\n    type: EXECVE\n    a0: arecord\n  condition: sel\n",
         )
         .unwrap();
@@ -451,6 +455,8 @@ mod tests {
         assert_eq!(v["rules"].as_array().unwrap().len(), 2);
         assert_eq!(v["rules"][0]["verdict"], "live");
         assert_eq!(v["rules"][1]["verdict"], "not_analyzed");
+        assert_eq!(v["rules"][0]["techniques"], serde_json::json!(["T1123"]));
+        assert_eq!(v["rules"][1]["techniques"], serde_json::json!([]));
     }
 
     #[test]
