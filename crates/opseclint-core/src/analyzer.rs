@@ -440,68 +440,11 @@ mod tests {
     // It deliberately excludes actions opseclint intentionally models as loud
     // (curl/wget, tar archiving, `ps`/`find`/kubectl discovery, whoami, etc.).
 
-    const BENIGN_LINUX: &[&str] = &[
-        "ls -la /home/user",
-        "cd /var/log",             // reads and navigation under /var/log must not
-        "tail -f /var/log/syslog", // be read as anti-forensic log clearing
-        "ls /var/log/nginx",
-        "cat /var/log/app.log",
-        "cd /var/log && rm -rf target/debug", // rm not targeting /var/log, even
-        "cd /var/log && ls -la",              // when the line also mentions it
-        "pwd",
-        "echo build complete",
-        "cat README.md",
-        "mkdir -p build/output",
-        "cp config.example config.local",
-        "mv old.txt new.txt",
-        "rm -rf target/debug",
-        "grep -rn TODO src/",
-        "sed -i s/foo/bar/g file.txt",
-        "git status",
-        "git commit -m fix",
-        "git push origin main",
-        "cargo build --release",
-        "cargo test --all",
-        "npm install",
-        "make -j4",
-        "head -n 20 file.log",
-        "df -h",
-        "docker build -t app .",
-        "systemctl status nginx",
-    ];
-
-    const BENIGN_WINDOWS: &[&str] = &[
-        "dir C:\\Users",
-        "type readme.txt",
-        "copy a.txt b.txt",
-        "del old.log",
-        "mkdir builds",
-        "Get-ChildItem -Path .",
-        "Get-Content log.txt",
-        "Write-Output done",
-        "git status",
-        "cargo build",
-        "Get-Process",
-        "Set-Location C:\\src",
-        "Copy-Item a b",
-        "New-Item -ItemType Directory build",
-        "Remove-Item -Recurse target",
-    ];
-
-    const BENIGN_MACOS: &[&str] = &[
-        "ls -la /Users",
-        "cd /Applications",
-        "pwd",
-        "cat ~/notes.txt",
-        "open .",
-        "mkdir -p ~/dev/project",
-        "cp a.txt b.txt",
-        "git status",
-        "brew list",
-        "defaults read com.apple.dock",
-        "diskutil list",
-        "softwareupdate --list",
-    ];
+    // The corpus itself lives in `explain`, where `--explain` runs Sigma rules
+    // against it for their false-positive surface; it is one list, so the
+    // knowledge base and the rules are held to the same ordinary commands.
+    use crate::explain::benign_corpus;
+    use crate::kb::Platform;
 
     fn assert_all_quiet(corpus: &[&str], kb: &KnowledgeBase) {
         for cmd in corpus {
@@ -520,17 +463,17 @@ mod tests {
 
     #[test]
     fn benign_corpus_linux_is_silent() {
-        assert_all_quiet(BENIGN_LINUX, &kb());
+        assert_all_quiet(benign_corpus(Platform::LinuxAuditd), &kb());
     }
 
     #[test]
     fn benign_corpus_windows_is_silent() {
-        assert_all_quiet(BENIGN_WINDOWS, &win_kb());
+        assert_all_quiet(benign_corpus(Platform::WindowsSysmon), &win_kb());
     }
 
     #[test]
     fn benign_corpus_macos_is_silent() {
-        assert_all_quiet(BENIGN_MACOS, &mac_kb());
+        assert_all_quiet(benign_corpus(Platform::MacosEs), &mac_kb());
     }
 
     #[test]

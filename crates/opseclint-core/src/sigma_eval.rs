@@ -1563,6 +1563,216 @@ impl DetectionRule {
     }
 }
 
+// --- the rule as written, for explaining it --------------------------------
+
+/// One `field|mods: values` clause, as authored — for describing a rule to a
+/// person rather than evaluating it. See [`crate::explain`].
+#[derive(Debug, Clone)]
+pub(crate) struct ClauseDesc {
+    pub field: String,
+    /// The modifier tokens after the field name, in the order written.
+    pub modifiers: Vec<String>,
+    pub values: Vec<String>,
+    /// `|all`: every value must match, rather than any one.
+    pub all: bool,
+    /// `field: null` — the rule asserts the field is absent.
+    pub null: bool,
+    /// Whether the evaluator can decide this clause at all: false for a
+    /// modifier it does not implement or a pattern it cannot compile.
+    pub evaluable: bool,
+}
+
+/// A search, as authored.
+#[derive(Debug, Clone)]
+pub(crate) enum SearchDesc {
+    /// OR across the outer list, AND within each inner list.
+    Groups(Vec<Vec<ClauseDesc>>),
+    /// Terms matched against the whole record; `all` is `|all`.
+    Keywords { values: Vec<String>, all: bool },
+}
+
+fn clause_desc(f: &FieldMatch) -> ClauseDesc {
+    ClauseDesc {
+        field: f.field.clone(),
+        modifiers: f.key.split('|').skip(1).map(str::to_string).collect(),
+        values: f.values.clone(),
+        all: f.all,
+        null: f.null_values,
+        evaluable: f.supported(),
+    }
+}
+
+/// One way a condition can be satisfied: these searches true, those false.
+/// `(name, true)` is a search that must match, `(name, false)` one that must
+/// not.
+pub(crate) type Conjunction = Vec<(String, bool)>;
+
+/// Disjunctive normal form of `cond`, over search names, with `neg` pushed
+/// down by De Morgan. Stops growing at `cap` conjunctions and reports that it
+/// did, so a pathological `3 of selection_*` cannot run away.
+fn dnf(
+    cond: &Cond,
+    searches: &HashMap<String, Search>,
+    neg: bool,
+    cap: usize,
+    truncated: &mut bool,
+) -> Vec<Conjunction> {
+    let or = |parts: Vec<Vec<Conjunction>>, truncated: &mut bool| -> Vec<Conjunction> {
+        let mut out: Vec<Conjunction> = Vec::new();
+        for p in parts {
+            for c in p {
+                if out.len() >= cap {
+                    *truncated = true;
+                    return out;
+                }
+                out.push(c);
+            }
+        }
+        out
+    };
+    let and = |parts: Vec<Vec<Conjunction>>, truncated: &mut bool| -> Vec<Conjunction> {
+        let mut acc: Vec<Conjunction> = vec![Vec::new()];
+        for p in parts {
+            let mut next = Vec::new();
+            'outer: for a in &acc {
+                for b in &p {
+                    if next.len() >= cap {
+                        *truncated = true;
+                        break 'outer;
+                    }
+                    let mut c = a.clone();
+                    c.extend(b.iter().cloned());
+                    next.push(c);
+                }
+            }
+            acc = next;
+        }
+        acc
+    };
+    // `k of ids`, positive: any k of them true. Negated: fewer than k true,
+    // which is `m - k + 1` of them false.
+    let k_of = |ids: Vec<&str>, k: usize, positive: bool, truncated: &mut bool| {
+        let m = ids.len();
+        let (k, pol) = if positive {
+            (k, true)
+        } else {
+            (m + 1 - k.min(m + 1), false)
+        };
+        if k == 0 {
+            return vec![Vec::new()];
+        }
+        if k > m {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut idx: Vec<usize> = (0..k).collect();
+        loop {
+            if out.len() >= cap {
+                *truncated = true;
+                break;
+            }
+            out.push(idx.iter().map(|&i| (ids[i].to_string(), pol)).collect());
+            // next combination
+            let mut i = k;
+            while i > 0 && idx[i - 1] == m - k + i - 1 {
+                i -= 1;
+            }
+            if i == 0 {
+                break;
+            }
+            idx[i - 1] += 1;
+            for j in i..k {
+                idx[j] = idx[j - 1] + 1;
+            }
+        }
+        out
+    };
+    match cond {
+        Cond::Id(name) => vec![vec![(name.clone(), !neg)]],
+        Cond::Not(c) => dnf(c, searches, !neg, cap, truncated),
+        Cond::And(a, b) | Cond::Or(a, b) => {
+            let parts = vec![
+                dnf(a, searches, neg, cap, truncated),
+                dnf(b, searches, neg, cap, truncated),
+            ];
+            // AND under negation is OR, and the reverse.
+            if matches!(cond, Cond::And(..)) != neg {
+                and(parts, truncated)
+            } else {
+                or(parts, truncated)
+            }
+        }
+        Cond::Quant { n, pat } => {
+            let mut ids = matching_ids(pat, searches);
+            ids.sort_unstable();
+            let k = n.unwrap_or(ids.len());
+            k_of(ids, k, !neg, truncated)
+        }
+    }
+}
+
+/// Sort each conjunction, drop duplicates within it and contradictory ones
+/// (a search required both to match and not to), then drop repeats.
+fn tidy(conjs: Vec<Conjunction>) -> Vec<Conjunction> {
+    let mut out: Vec<Conjunction> = Vec::new();
+    for mut c in conjs {
+        c.sort();
+        c.dedup();
+        let contradictory = c
+            .iter()
+            .any(|(n, p)| *p && c.iter().any(|(m, q)| m == n && !*q));
+        if !contradictory && !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+impl DetectionRule {
+    /// Each search by name, as authored, sorted by name.
+    pub(crate) fn search_descs(&self) -> Vec<(String, SearchDesc)> {
+        let mut out: Vec<(String, SearchDesc)> = self
+            .searches
+            .iter()
+            .map(|(k, s)| {
+                let d = match s {
+                    Search::Fields(fms) => {
+                        SearchDesc::Groups(vec![fms.iter().map(clause_desc).collect()])
+                    }
+                    Search::OneOfMaps(groups) => SearchDesc::Groups(
+                        groups
+                            .iter()
+                            .map(|g| g.iter().map(clause_desc).collect())
+                            .collect(),
+                    ),
+                    Search::Keywords { values, all } => SearchDesc::Keywords {
+                        values: values.clone(),
+                        all: *all,
+                    },
+                };
+                (k.clone(), d)
+            })
+            .collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    /// The condition in disjunctive normal form over search names: each
+    /// conjunction is one way for the rule to fire. At most `cap` of them;
+    /// the flag says whether more were cut.
+    pub(crate) fn condition_dnf(&self, cap: usize) -> (Vec<Conjunction>, bool) {
+        let mut truncated = false;
+        let conjs = dnf(&self.condition, &self.searches, false, cap, &mut truncated);
+        (tidy(conjs), truncated)
+    }
+
+    /// Whether this rule is written against auditd's own records (`type`,
+    /// `a0`, `name`, …) rather than a process-creation event.
+    pub(crate) fn is_auditd_shaped(&self) -> bool {
+        auditd_shaped(self)
+    }
+}
+
 fn eval_cond_by(
     cond: &Cond,
     searches: &HashMap<String, Search>,

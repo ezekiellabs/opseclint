@@ -60,6 +60,7 @@
 pub mod analyzer;
 pub mod attack;
 pub mod edr;
+pub mod explain;
 pub mod feasibility;
 pub mod kb;
 pub mod matcher;

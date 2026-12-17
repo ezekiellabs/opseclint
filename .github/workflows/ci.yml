@@ -224,6 +224,20 @@ jobs:
             --navigator > feas-layer.json
           test "$(jq '[.techniques[] | select(.score == 0)] | length' feas-layer.json)" -gt 0
 
+      - name: Explain rules from the pinned SigmaHQ ruleset
+        run: |
+          set -euo pipefail
+          explain() { ./target/release/opseclint --explain "sigma-rules/rules/$1" "${@:2}"; }
+          cap=$(explain linux/auditd/execve/lnx_auditd_capabilities_discovery.yml --json)
+          echo "$cap" | jq '{shapes: [.rule.shapes[].example], known: [.known_actions.fires[].source]}'
+          test "$(echo "$cap" | jq '.rule.shapes[0].example')" = '"getcap -r /"'
+          test "$(echo "$cap" | jq '.known_actions.fires | length')" -gt 0
+          explain windows/process_creation/proc_creation_win_certutil_download.yml --ci --no-color
+          if explain linux/process_creation/proc_creation_lnx_file_deletion.yml --ci --no-color; then
+            echo "::error::--explain --ci passed on a rule that fires on the benign corpus"
+            exit 1
+          fi
+
   verify-detections:
     name: verify detections
     runs-on: ubuntu-latest

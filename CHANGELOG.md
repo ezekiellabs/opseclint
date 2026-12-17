@@ -6,6 +6,25 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--explain RULE.yml`.** One Sigma rule, explained: its `condition`
+  rewritten as the distinct ways it can fire (disjunctive normal form over its
+  searches, capped at 32), each field marked by whether a command line carries
+  it, only its final path segment, or only a host sensor, and, where one can be
+  built, an example command line the evaluator confirms fires. Then the rule
+  is run against the knowledge base's modeled attack commands and a built-in
+  benign corpus, with the rule author's own `falsepositives:` alongside.
+  `--benign FILE` adds your own benign command lines. Undecided lines are
+  counted apart from no-fire ones. With `--ci`, exits `1` when the rule fires
+  on any benign line. Honors `--json`. The roadmap's "explain this rule".
+- **`explain_sigma_rule` in `opseclint-mcp`.** The same analysis as an MCP
+  tool, with the rule and any benign commands passed inline.
+- **`opseclint_core::explain`.** The analysis as a library module, and the
+  known-benign corpus behind it (`explain::benign_corpus`), which the
+  knowledge base's own false-positive tests now read too. The corpus grew from
+  54 to 85 lines across the three platforms.
+
 ## [1.8.1] - 2026-12-17
 
 Dependency updates only; no behavior changes.

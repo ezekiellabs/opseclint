@@ -30,8 +30,8 @@ Then point a client at the binary:
 
 It speaks MCP over stdio. Every knowledge base is compiled in, so the server
 makes no network calls and reads no files — including for
-`evaluate_sigma_rule` and `check_feasibility`, which take rule and config
-text inline rather than paths. An MCP server takes instructions from a model; the safest one has nothing
+`evaluate_sigma_rule`, `explain_sigma_rule` and `check_feasibility`, which
+take rule and config text inline rather than paths. An MCP server takes instructions from a model; the safest one has nothing
 to reach for.
 
 ## Tools
@@ -41,6 +41,7 @@ to reach for.
 | `analyze_command` | What does this command emit, which ATT&CK techniques does it implement, and what would detect it? |
 | `lookup_technique` | What implements T1059.001, and what telemetry does that produce? |
 | `evaluate_sigma_rule` | Would this specific Sigma rule fire on this command — `fires`, `no_fire`, or `indeterminate`? |
+| `explain_sigma_rule` | How can this Sigma rule fire (with a confirmed example command per way, where one can be built), and which known-benign commands does it fire on — the built-in corpus plus your own? |
 | `check_feasibility` | Given this auditd or Sysmon config, which of these Sigma rules can never fire — `dead`, `live`, `unknown`, or `not_analyzed`, each dead rule cited to the config line? |
 | `describe_coverage` | What does opseclint actually model, and what does it not? |
 

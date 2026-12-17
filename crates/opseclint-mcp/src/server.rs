@@ -1,11 +1,11 @@
-//! The MCP server: five tools over opseclint's knowledge base.
+//! The MCP server: six tools over opseclint's knowledge base.
 //!
 //! Every knowledge base is embedded in `opseclint-core` and loaded once at
 //! startup, so no tool touches the filesystem or the network. That is partly
 //! speed and mostly blast radius: an MCP server takes instructions from a model,
-//! and the safest server is one with nothing to reach for. `evaluate_sigma_rule`
-//! and `check_feasibility` take rule and config text inline rather than paths
-//! for the same reason.
+//! and the safest server is one with nothing to reach for. `evaluate_sigma_rule`,
+//! `explain_sigma_rule` and `check_feasibility` take rule and config text
+//! inline rather than paths for the same reason.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -91,6 +91,23 @@ pub struct EvaluateArgs {
     /// Which platform's telemetry model to evaluate under.
     pub platform: PlatformArg,
 }
+
+/// Arguments to `explain_sigma_rule`.
+#[derive(Debug, serde::Deserialize, JsonSchema)]
+pub struct ExplainArgs {
+    /// The full text of one Sigma rule, as YAML.
+    pub rule: String,
+    /// The platform to evaluate under when the rule's `logsource.product`
+    /// does not name one. Omit to use the rule's own (Linux if it has none).
+    pub platform: Option<PlatformArg>,
+    /// Your own known-benign command lines, one per entry, to measure the
+    /// rule's false-positive surface against alongside the built-in corpus.
+    #[serde(default)]
+    pub benign_commands: Vec<String>,
+}
+
+/// Bound on `explain_sigma_rule` input.
+const MAX_EXPLAIN_LINES: usize = 10_000;
 
 /// Arguments to `describe_coverage`.
 #[derive(Debug, serde::Deserialize, JsonSchema)]
@@ -436,6 +453,110 @@ impl Opseclint {
             verdict: outcome,
             verdict_is_conclusive: conclusive,
             undetermined_because: undetermined,
+            limits,
+        }))
+    }
+
+    /// Explain one Sigma rule: its trigger shapes and its false-positive
+    /// surface.
+    #[tool(
+        name = "explain_sigma_rule",
+        description = "Explain one Sigma rule: the ways its condition can be satisfied (each with the host-only fields it needs and, where one can be built, an example command line the evaluator confirms fires), which modeled attack commands it fires on, and which lines of a known-benign corpus (built-in, plus your own benign_commands) it fires on. Evaluation is three-valued: `indeterminate` lines are undecided, NOT spared. A shape without an example may still be reachable."
+    )]
+    fn explain_sigma_rule(
+        &self,
+        Parameters(args): Parameters<ExplainArgs>,
+    ) -> Result<Json<ExplainOutput>, ErrorData> {
+        use opseclint_core::explain;
+        if args.benign_commands.len() > MAX_EXPLAIN_LINES {
+            return Err(ErrorData::invalid_params(
+                format!("at most {MAX_EXPLAIN_LINES} benign_commands per call"),
+                None,
+            ));
+        }
+        let fallback = args.platform.unwrap_or(PlatformArg::Linux).core();
+        let ex = explain::explain(&args.rule, fallback).map_err(|e| {
+            ErrorData::invalid_params(format!("could not explain that rule: {e}"), None)
+        })?;
+        let label = match ex.platform {
+            opseclint_core::Platform::LinuxAuditd => PlatformArg::Linux,
+            opseclint_core::Platform::WindowsSysmon => PlatformArg::Windows,
+            opseclint_core::Platform::MacosEs => PlatformArg::Macos,
+        };
+        let known = explain::known_actions(&ex.rule, self.base(label), ex.platform);
+        let benign = explain::run_corpus(
+            &ex.rule,
+            explain::benign_corpus(ex.platform)
+                .iter()
+                .map(|l| ("benign".to_string(), (*l).to_string())),
+            ex.platform,
+        );
+        let yours = (!args.benign_commands.is_empty()).then(|| {
+            explain::run_corpus(
+                &ex.rule,
+                args.benign_commands
+                    .iter()
+                    .enumerate()
+                    .map(|(i, l)| (format!("input:{}", i + 1), l.clone())),
+                ex.platform,
+            )
+        });
+
+        let decidable = ex
+            .shapes
+            .iter()
+            .filter(|s| s.decidable_from_command_line)
+            .count();
+        let fp = benign.fires.len() + yours.as_ref().map_or(0, |r| r.fires.len());
+        let summary = format!(
+            "'{}' has {} way(s) to fire under {}; {decidable} can be decided from a command line alone. It fires on {} modeled attack command(s) and on {fp} benign line(s).",
+            ex.title,
+            ex.shapes.len(),
+            label.label(),
+            known.fires.len(),
+        );
+        let mut limits = vec![
+            PREDICTIVE_LIMIT.to_string(),
+            "The built-in benign corpus is a few dozen ordinary admin and developer commands. Zero hits there is a smoke test, not a false-positive rate; pass your own command history as benign_commands for one that means something.".to_string(),
+            "A shape with no example is not proven unreachable: no line could be built from its values, or it needs host telemetry or a regex.".to_string(),
+        ];
+        if benign.indeterminate > 0 || yours.as_ref().is_some_and(|r| r.indeterminate > 0) {
+            limits.push(
+                "Some benign lines were indeterminate. They are undecided, not spared: do not count them as lines the rule would not fire on.".to_string(),
+            );
+        }
+        if !ex.undefined_searches.is_empty() {
+            limits.push(format!(
+                "The condition names search(es) the rule does not define ({}); those never match.",
+                ex.undefined_searches.join(", ")
+            ));
+        }
+
+        Ok(Json(ExplainOutput {
+            summary,
+            rule_id: ex.id.clone(),
+            rule_title: ex.title.clone(),
+            platform: label.label().to_string(),
+            condition: ex.condition.clone(),
+            shapes: ex
+                .shapes
+                .iter()
+                .map(|s| ShapeOut {
+                    requires: s.requires.clone(),
+                    excludes: s.excludes.clone(),
+                    host_fields: s.host_fields.clone(),
+                    filter_host_fields: s.filter_host_fields.clone(),
+                    unevaluable_modifiers: s.unevaluable_modifiers.clone(),
+                    decidable_from_command_line: s.decidable_from_command_line,
+                    example: s.example.clone(),
+                })
+                .collect(),
+            shapes_truncated: ex.shapes_truncated,
+            undefined_searches: ex.undefined_searches.clone(),
+            known_actions: known.into(),
+            benign_corpus: benign.into(),
+            your_commands: yours.map(Into::into),
+            author_falsepositives: ex.falsepositives.clone(),
             limits,
         }))
     }
@@ -1058,6 +1179,38 @@ detection:
                 "techniques are sorted, so the list is diffable"
             );
         }
+    }
+
+    fn explain(rule: &str, benign: &[&str]) -> ExplainOutput {
+        server()
+            .explain_sigma_rule(Parameters(ExplainArgs {
+                rule: rule.into(),
+                platform: None,
+                benign_commands: benign.iter().map(|s| s.to_string()).collect(),
+            }))
+            .expect("rule explains")
+            .0
+    }
+
+    #[test]
+    fn explain_gives_a_confirmed_example_and_measures_your_corpus() {
+        let out = explain(IMAGE_KEYED, &["certutil -urlcache -f http://x/a a", "dir"]);
+        assert_eq!(out.platform, "windows-sysmon", "taken from the rule");
+        assert_eq!(out.shapes.len(), 1);
+        assert!(out.shapes[0].decidable_from_command_line);
+        assert!(out.shapes[0].example.is_some());
+        let yours = out.your_commands.expect("given");
+        assert_eq!(yours.fires.len(), 1);
+        assert_eq!(yours.fires[0].source, "input:1");
+        assert!(out.limits.iter().any(|l| l.contains("smoke test")));
+    }
+
+    #[test]
+    fn explain_names_the_host_field_a_shape_needs() {
+        let out = explain(PARENT_KEYED, &[]);
+        assert_eq!(out.shapes[0].host_fields, vec!["ParentImage"]);
+        assert!(!out.shapes[0].decidable_from_command_line);
+        assert_eq!(out.shapes[0].example, None);
     }
 
     #[test]

@@ -171,6 +171,7 @@ opseclint script.sh --sarif         # SARIF 2.1.0 (GitHub code scanning)
 opseclint script.sh --navigator     # ATT&CK Navigator layer (JSON)
 opseclint script.sh --sigma ./sigma # enrich with a real SigmaHQ checkout
 opseclint script.sh --check-rule r.yml    # does this Sigma rule fire on each line?
+opseclint --explain r.yml                 # how can this rule fire, and what benign lines does it hit?
 opseclint script.sh --sigma ./sigma --coverage-gaps   # which actions no rule catches
 opseclint script.sh --scaffold       # starter Sigma rule(s) per action (YAML)
 opseclint --sigma ./sigma --verify-detections --platform windows   # do the KB's Sigma claims fire?
@@ -309,6 +310,60 @@ sigma rule check: Docker Socket Access Via Curl Or Wget (85f46916-…)
   L7   curl   INDETERMINATE
          (needs ParentImage)
 ```
+
+### Explain a rule (`--explain`)
+
+Point it at one Sigma rule and it answers the two triage questions: *what would
+make this fire?* and *what ordinary activity does it catch?* It rewrites the
+rule's `condition` as the distinct ways it can be satisfied, marks each field
+by whether a command line carries it or only a host sensor does, and, where it
+can, builds an example command line for each way that the evaluator confirms
+fires. Then it runs the rule against the knowledge base's modeled attack
+commands and against a built-in corpus of ordinary admin and developer
+commands (the same corpus the knowledge base is tested against for false
+positives).
+
+```console
+$ opseclint --explain sigma/rules/windows/process_creation/proc_creation_win_certutil_download.yml
+opseclint · explain · Suspicious Download Via Certutil.EXE (19b08b1c-…)
+  level medium · status test · logsource windows / process_creation · evaluated as windows-sysmon
+
+CONDITION  all of selection_*
+
+SEARCHES
+  selection_flags
+      CommandLine contains any of 'urlcache ', 'verifyctl ', 'URL '  [cmdline]
+  selection_http
+      CommandLine contains 'http'  [cmdline]
+  selection_img  (any one of these)
+      Image ends with '\certutil.exe'  [partial]
+    or
+      OriginalFileName is 'CertUtil.exe'  [partial]
+
+TRIGGER SHAPES  1 way to fire
+   1. selection_flags + selection_http + selection_img
+      e.g. certutil.exe urlcache http
+      decidable from a command line
+
+FALSE-POSITIVE SURFACE · built-in benign corpus
+  ✓ fires on none of it
+  24 evaluated · 0 fire · 24 no-fire · 0 undecided
+  rule author expects: Unknown
+```
+
+The platform comes from the rule's `logsource.product` (`--platform` is the
+fallback). `--benign FILE` adds your own known-benign command lines, which is
+the corpus that actually means something: the built-in one is a few dozen
+commands and a smoke test, not a false-positive rate. Undecided lines are
+counted apart from no-fire ones, because a rule that needs `ParentImage` has
+not spared a line it could not decide. With `--ci`, the run exits `1` when the
+rule fires on any benign line, so a rule edit can be gated on it; `--json`
+gives the whole report.
+
+Against the pinned SigmaHQ ruleset it builds a confirmed example for 1,299 of
+the 1,942 ways its 1,462 Linux, macOS and Windows `process_creation` rules can
+fire. A way with no example is not proven unreachable: it needs host
+telemetry, a regex, or values that do not compose into one command line.
 
 ### Coverage gaps (`--coverage-gaps`)
 
@@ -641,10 +696,11 @@ cargo install opseclint-mcp
 }
 ```
 
-Five tools: `analyze_command`, `lookup_technique`, `evaluate_sigma_rule`,
-`check_feasibility` (the `--feasibility` analysis: an auditd or Sysmon config
-plus Sigma rules in, `dead` / `live` / `unknown` / `not_analyzed` out), and
-`describe_coverage`. It speaks stdio, makes no network calls, and reads no
+Six tools: `analyze_command`, `lookup_technique`, `evaluate_sigma_rule`,
+`explain_sigma_rule` (the `--explain` analysis, with your own benign commands
+passed inline), `check_feasibility` (the `--feasibility` analysis: an auditd or
+Sysmon config plus Sigma rules in, `dead` / `live` / `unknown` /
+`not_analyzed` out), and `describe_coverage`. It speaks stdio, makes no network calls, and reads no
 files — rules and configs are passed inline rather than by path.
 
 The three-valued caveat above becomes the whole design here. Agents amplify
@@ -680,6 +736,7 @@ opseclint examples/macos-postex.sh    --platform macos-es        # keychain, Gat
 - [`opseclint-mcp`](crates/opseclint-mcp): an MCP server over the same knowledge base, designed so an agent cannot silently turn an `INDETERMINATE` into a claim of stealth
 - [Sigma rule-logic evaluator](docs/design/rule-logic-evaluator.md): three-valued `FIRES` / `NO-FIRE` / `INDETERMINATE`, via `--check-rule`
 - `--coverage-gaps`: flag actions whose techniques have rules but where none fire
+- Explain a rule: the ways a Sigma rule can fire, with a confirmed example command for each where one can be built, and what it hits in a benign corpus (built-in or your own), via `--explain`
 - [Detection feasibility](docs/design/detection-feasibility.md): which Sigma rules can never fire given a host's auditd or Sysmon config, via `--feasibility`
 - macOS/Endpoint Security KB at breadth parity with Linux/Windows (66 entries)
 - Sigma's auditd rules answered with auditd's own records: `SYSCALL`, `EXECVE`
@@ -735,6 +792,12 @@ Honest about what isn't done yet:
   `process_creation` is assessed only with `--process-creation auditd`, and
   only through auditd; a host that feeds it from another sensor still reads
   `NOT-ANALYZED`.
+- **`--explain` reads each command of a compound line with the whole line as
+  its `CommandLine`**, as every rule check here does. So `cd /var/log && rm -rf
+  target/debug` fires SigmaHQ's "Linux Logs Clearing Attempts" in the benign
+  corpus, though the `rm` process's own command line never mentions
+  `/var/log`. The built-in corpus is also small; bring your own with
+  `--benign`.
 - **`registry` event matching is Windows-only in practice.** The class is
   platform-general and the `event` axis now works on all three formats, but
   only Sysmon reports a registry event — no auditd or ESF equivalent exists to
