@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The Ezekiel Index harness: `scripts/ezekiel-index.sh` scores public Sysmon
+  and auditd configs (pinned in `index/sources.json`) against a pinned SigmaHQ
+  ruleset and ATT&CK Enterprise 20.1, per technique, as a live / unknown /
+  dark range. Every result records its inputs and re-runs with `--from`. A
+  monthly workflow computes it as a build artifact; nothing is published.
+  Methodology in `docs/design/ezekiel-index.md`.
+- `--feasibility --json` lists each rule's ATT&CK `techniques` (revoked ids
+  mapped to their replacements).
+
 ## [1.8.1] - 2026-12-17
 
 Dependency updates only; no behavior changes.

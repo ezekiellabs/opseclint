@@ -1,0 +1,14 @@
+{
+  "platform": "linux-auditd",
+  "summary": {"total": 8, "dead": 3, "live": 1, "unknown": 2, "not_analyzed": 2},
+  "rules": [
+    {"id": "r1", "techniques": ["T1001"], "verdict": "live"},
+    {"id": "r2", "techniques": ["T1001"], "verdict": "dead"},
+    {"id": "r3", "techniques": ["T1002"], "verdict": "unknown"},
+    {"id": "r4", "techniques": ["T1002"], "verdict": "dead"},
+    {"id": "r5", "techniques": ["T1003.001", "T1003"], "verdict": "dead"},
+    {"id": "r6", "techniques": ["T1004"], "verdict": "not_analyzed"},
+    {"id": "r7", "techniques": ["T1006"], "verdict": "unknown"},
+    {"id": "r8", "techniques": [], "verdict": "not_analyzed"}
+  ]
+}
