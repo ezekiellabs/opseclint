@@ -1,0 +1,67 @@
+{
+  "_comment": "Inputs to the Ezekiel Index. Every source is pinned to an exact revision so a result can be re-run byte for byte; scripts/ezekiel-index.sh --latest moves the git sources to upstream HEAD for a scheduled run and records what it resolved. See docs/design/ezekiel-index.md.",
+  "ruleset": {
+    "name": "SigmaHQ",
+    "repo": "https://github.com/SigmaHQ/sigma",
+    "ref": "9860d0e7c7dff5cb1bc465b3fb4f0c9a781a1072",
+    "path": "rules"
+  },
+  "attack": {
+    "name": "ATT&CK Enterprise",
+    "version": "20.1",
+    "repo": "https://github.com/mitre-attack/attack-stix-data",
+    "ref": "a8db2f52eb933c9c99060c123e088b3326d3a607",
+    "path": "enterprise-attack/enterprise-attack-20.1.json",
+    "sha256": "539a843a7b53ed9749740b2123dddae3726b1a4831841c32aca740b011b910b5"
+  },
+  "configs": [
+    {
+      "id": "swiftonsecurity-sysmon",
+      "name": "SwiftOnSecurity/sysmon-config",
+      "sensor": "sysmon",
+      "kind": "git",
+      "repo": "https://github.com/SwiftOnSecurity/sysmon-config",
+      "ref": "1836897f12fbd6a0a473665ef6abc34a6b497e31",
+      "path": "sysmonconfig-export.xml"
+    },
+    {
+      "id": "neo23x0-sysmon",
+      "name": "Neo23x0/sysmon-config",
+      "sensor": "sysmon",
+      "kind": "git",
+      "repo": "https://github.com/Neo23x0/sysmon-config",
+      "ref": "cfe23bfa6197adfb0c76a4a644fab2f82a5f562f",
+      "path": "sysmonconfig-export.xml"
+    },
+    {
+      "id": "sysmon-modular",
+      "name": "olafhartong/sysmon-modular (balanced)",
+      "sensor": "sysmon",
+      "kind": "release",
+      "repo": "https://github.com/olafhartong/sysmon-modular",
+      "ref": "configs-a45dedb13a43",
+      "asset": "sysmonconfig.xml",
+      "sha256": "64bec37ba849c5f2934a55d2a29e7ddfae46a30d56f7f2908d1f8a454898797e",
+      "note": "Published as a release asset, not committed. Pinned by tag and SHA-256; --latest leaves it pinned."
+    },
+    {
+      "id": "neo23x0-auditd",
+      "name": "Neo23x0/auditd",
+      "sensor": "auditd",
+      "kind": "git",
+      "repo": "https://github.com/Neo23x0/auditd",
+      "ref": "6111069472c26c4120002933b67cef9855dfbad5",
+      "path": "audit.rules"
+    },
+    {
+      "id": "bfuzzy-auditd-attack",
+      "name": "bfuzzy/auditd-attack",
+      "sensor": "auditd",
+      "kind": "git",
+      "repo": "https://github.com/bfuzzy/auditd-attack",
+      "ref": "41d8a138f7ea3761c019dda351aba5350b500722",
+      "path": "auditd-attack.rules",
+      "note": "Last changed 2018; its README says not every rule is meant to be enabled as shipped."
+    }
+  ]
+}

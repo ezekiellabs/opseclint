@@ -79,6 +79,19 @@ jobs:
       - name: Check .ci/sigma-ref against the baselines
         run: scripts/sync-sigma.sh --check
 
+  ezekiel-index:
+    name: ezekiel index scoring
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Offline: scores the fixtures in index/fixtures with the same jq the
+      # scheduled index run uses, so a change to the scoring rules shows up
+      # as a diff against index/fixtures/expected.json rather than as a
+      # quietly different number next month.
+      - name: Score the index fixtures
+        run: scripts/ezekiel-index.sh --self-test
+
   scan:
     name: code scanning upload
     runs-on: ubuntu-latest

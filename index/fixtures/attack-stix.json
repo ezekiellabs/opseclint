@@ -1,0 +1,22 @@
+{
+  "type": "bundle",
+  "objects": [
+    {"type": "attack-pattern", "name": "Live Technique", "x_mitre_platforms": ["Linux", "Windows"],
+     "external_references": [{"source_name": "mitre-attack", "external_id": "T1001"}]},
+    {"type": "attack-pattern", "name": "Unknown Technique", "x_mitre_platforms": ["Linux"],
+     "external_references": [{"source_name": "mitre-attack", "external_id": "T1002"}]},
+    {"type": "attack-pattern", "name": "Dark Sub-technique", "x_mitre_platforms": ["Linux"],
+     "external_references": [{"source_name": "mitre-attack", "external_id": "T1003.001"}]},
+    {"type": "attack-pattern", "name": "Only Unanalyzed Rules", "x_mitre_platforms": ["Linux"],
+     "external_references": [{"source_name": "mitre-attack", "external_id": "T1004"}]},
+    {"type": "attack-pattern", "name": "No Rules", "x_mitre_platforms": ["Linux", "macOS"],
+     "external_references": [{"source_name": "mitre-attack", "external_id": "T1005"}]},
+    {"type": "attack-pattern", "name": "Windows Only", "x_mitre_platforms": ["Windows"],
+     "external_references": [{"source_name": "mitre-attack", "external_id": "T1006"}]},
+    {"type": "attack-pattern", "name": "Revoked", "revoked": true, "x_mitre_platforms": ["Linux"],
+     "external_references": [{"source_name": "mitre-attack", "external_id": "T1007"}]},
+    {"type": "attack-pattern", "name": "Deprecated", "x_mitre_deprecated": true, "x_mitre_platforms": ["Linux"],
+     "external_references": [{"source_name": "mitre-attack", "external_id": "T1008"}]},
+    {"type": "intrusion-set", "name": "Not a technique"}
+  ]
+}
