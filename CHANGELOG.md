@@ -6,6 +6,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-17
+
+Dependency updates only; no behavior changes.
+
+### Changed
+
+- `rmcp` 3.12.1 → 3.13.0, `tokio` 1.54.1 → 1.54.2, `roxmltree` 0.21.2 →
+  0.21.3, `serde` 1.0.229 → 1.0.230.
+- The packaging notes now say the AUR package is not published (as they
+  already did for winget). The manifests are still kept in sync.
+
 ## [1.8.0] - 2026-12-11
 
 ### Added
@@ -1082,7 +1093,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Human / JSON / SARIF output; a `--ci` gate; `--sigma` enrichment from a real
   SigmaHQ checkout with an on-disk cache; a `--platform` selector.
 
-[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/ezekiellabs/opseclint/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/ezekiellabs/opseclint/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/ezekiellabs/opseclint/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/ezekiellabs/opseclint/compare/v1.5.0...v1.6.0
