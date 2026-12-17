@@ -53,10 +53,10 @@ that step runs, the digests in this table belong to the previous release.
 
 | target | archive | SHA256 |
 |---|---|---|
-| x86_64-unknown-linux-gnu | .tar.gz | `3f1d091b1fccc2c53795793d7f2be19870e8226544bf25e686387d7e4ae7b32f` |
-| aarch64-apple-darwin | .tar.gz | `7457c2e238ea840d0420b3b15cbe3f297cfb0f1f77246e02b723f31cb5556d9d` |
-| x86_64-apple-darwin | .tar.gz | `0b26e633d7db1d0f05eec1193cf8146cf36c74ff46bdffd988f16116b60d2ad7` |
-| x86_64-pc-windows-msvc | .zip | `60f7919d5370ef43e627795f8701239df4f93398484ba1fa163d8cee748baa9d` |
+| x86_64-unknown-linux-gnu | .tar.gz | `0eb73f09ddd218296fa13fba1b79a43e9ecee7b7fa5c3fe6bc29623a08a50838` |
+| aarch64-apple-darwin | .tar.gz | `ee9cb2a6557a55a2c4d3a748f6083b891b95dcd1e75484274a53a2021778d10a` |
+| x86_64-apple-darwin | .tar.gz | `98ef336b549945c5cfe0b46a92940aeaecd62ffa74ab39d5dd7a51bda7dc1865` |
+| x86_64-pc-windows-msvc | .zip | `e0762bb10c226734e5f0d1987099a628a4f6ac424df8d8329afc9e96ebf89dab` |
 
 ## Homebrew — `homebrew/opseclint.rb`
 

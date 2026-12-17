@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-17
+
+Dependency updates, plus the Ezekiel Index harness, which merged before the
+tag. Existing output is unchanged; `--feasibility --json` only gains a field.
+
 ### Added
 
 - The Ezekiel Index harness: `scripts/ezekiel-index.sh` scores public Sysmon
@@ -16,10 +21,6 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Methodology in `docs/design/ezekiel-index.md`.
 - `--feasibility --json` lists each rule's ATT&CK `techniques` (revoked ids
   mapped to their replacements).
-
-## [1.8.1] - 2026-12-17
-
-Dependency updates only; no behavior changes.
 
 ### Changed
 

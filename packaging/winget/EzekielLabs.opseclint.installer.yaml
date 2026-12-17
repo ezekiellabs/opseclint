@@ -11,6 +11,6 @@ Installers:
       - RelativeFilePath: opseclint-v1.8.1-x86_64-pc-windows-msvc/opseclint-mcp.exe
         PortableCommandAlias: opseclint-mcp
     InstallerUrl: https://github.com/ezekiellabs/opseclint/releases/download/v1.8.1/opseclint-v1.8.1-x86_64-pc-windows-msvc.zip
-    InstallerSha256: 60F7919D5370EF43E627795F8701239DF4F93398484BA1FA163D8CEE748BAA9D
+    InstallerSha256: E0762BB10C226734E5F0D1987099A628A4F6AC424DF8D8329AFC9E96EBF89DAB
 ManifestType: installer
 ManifestVersion: 1.12.0

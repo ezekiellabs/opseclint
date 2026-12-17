@@ -8,6 +8,6 @@ pkgbase = opseclint-bin
 	provides = opseclint
 	conflicts = opseclint
 	source = opseclint-1.8.1.tar.gz::https://github.com/ezekiellabs/opseclint/releases/download/v1.8.1/opseclint-v1.8.1-x86_64-unknown-linux-gnu.tar.gz
-	sha256sums = 3f1d091b1fccc2c53795793d7f2be19870e8226544bf25e686387d7e4ae7b32f
+	sha256sums = 0eb73f09ddd218296fa13fba1b79a43e9ecee7b7fa5c3fe6bc29623a08a50838
 
 pkgname = opseclint-bin
