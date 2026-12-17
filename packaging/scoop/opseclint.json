@@ -1,13 +1,13 @@
 {
-    "version": "1.8.0",
+    "version": "1.8.1",
     "description": "Detection-coverage analyzer: resolve shell/command actions to ATT&CK techniques, the telemetry they emit, and the detections that would fire.",
     "homepage": "https://github.com/ezekiellabs/opseclint",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/ezekiellabs/opseclint/releases/download/v1.8.0/opseclint-v1.8.0-x86_64-pc-windows-msvc.zip",
+            "url": "https://github.com/ezekiellabs/opseclint/releases/download/v1.8.1/opseclint-v1.8.1-x86_64-pc-windows-msvc.zip",
             "hash": "60f7919d5370ef43e627795f8701239df4f93398484ba1fa163d8cee748baa9d",
-            "extract_dir": "opseclint-v1.8.0-x86_64-pc-windows-msvc"
+            "extract_dir": "opseclint-v1.8.1-x86_64-pc-windows-msvc"
         }
     },
     "bin": [

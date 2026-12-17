@@ -1,16 +1,16 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.12.0.schema.json
 PackageIdentifier: EzekielLabs.opseclint
-PackageVersion: 1.8.0
+PackageVersion: 1.8.1
 Installers:
   - Architecture: x64
     InstallerType: zip
     NestedInstallerType: portable
     NestedInstallerFiles:
-      - RelativeFilePath: opseclint-v1.8.0-x86_64-pc-windows-msvc/opseclint.exe
+      - RelativeFilePath: opseclint-v1.8.1-x86_64-pc-windows-msvc/opseclint.exe
         PortableCommandAlias: opseclint
-      - RelativeFilePath: opseclint-v1.8.0-x86_64-pc-windows-msvc/opseclint-mcp.exe
+      - RelativeFilePath: opseclint-v1.8.1-x86_64-pc-windows-msvc/opseclint-mcp.exe
         PortableCommandAlias: opseclint-mcp
-    InstallerUrl: https://github.com/ezekiellabs/opseclint/releases/download/v1.8.0/opseclint-v1.8.0-x86_64-pc-windows-msvc.zip
+    InstallerUrl: https://github.com/ezekiellabs/opseclint/releases/download/v1.8.1/opseclint-v1.8.1-x86_64-pc-windows-msvc.zip
     InstallerSha256: 60F7919D5370EF43E627795F8701239DF4F93398484BA1FA163D8CEE748BAA9D
 ManifestType: installer
 ManifestVersion: 1.12.0
