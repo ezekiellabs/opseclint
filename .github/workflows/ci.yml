@@ -251,6 +251,32 @@ jobs:
             exit 1
           fi
 
+      - name: Regression-test the pinned SigmaHQ ruleset
+        run: |
+          set -euo pipefail
+          reg() { ./target/release/opseclint --regression --sigma sigma-rules/rules "$@"; }
+          # --init seeds case files; every seeded line fires today.
+          reg --cases reg-cases --init
+          test "$(ls reg-cases | wc -l)" -gt 500
+          reg --cases reg-cases --json > reg-base.json
+          test "$(jq '[.rules[].cases[] | select(.kind == "match" and .verdict != "pass")] | length' reg-base.json)" -eq 0
+          # The built-in benign corpus has known hits, so a plain --ci run fails...
+          if reg --cases reg-cases --ci --no-color > /dev/null; then
+            echo "::error::--regression --ci passed with failing benign lines"
+            exit 1
+          fi
+          # ...and a run against its own baseline has no regressions.
+          reg --cases reg-cases --baseline reg-base.json --ci --no-color
+          # Break one rule: shred stops matching, and the baseline gate catches it.
+          cp -r sigma-rules/rules reg-edited
+          sed -i "/- '\/shred'/d" reg-edited/linux/process_creation/proc_creation_lnx_clear_logs.yml
+          if ./target/release/opseclint --regression --sigma reg-edited --cases reg-cases \
+              --baseline reg-base.json --ci --json > reg-delta.json; then
+            echo "::error::--regression --baseline --ci missed a rule that stopped firing"
+            exit 1
+          fi
+          test "$(jq '.stopped_firing | length' reg-delta.json)" -gt 0
+
   verify-detections:
     name: verify detections
     runs-on: ubuntu-latest

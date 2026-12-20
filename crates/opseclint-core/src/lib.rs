@@ -66,6 +66,7 @@ pub mod kb;
 pub mod matcher;
 pub mod model;
 pub mod parser;
+pub mod regression;
 pub mod sigma;
 pub mod sigma_eval;
 pub mod telemetry;

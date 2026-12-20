@@ -6,6 +6,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--regression --sigma DIR`.** Regression tests for a Sigma ruleset,
+  against command lines. Case files in `--cases DIR` (YAML: `rule:` a Sigma
+  id, `match:` lines it must fire on, `nomatch:` lines it must not) are run
+  with every Linux, Windows and macOS detection rule, along with the built-in
+  benign corpus (plus `--benign FILE`) and the knowledge base's attack
+  commands. Each judged line is PASS, FAIL or UNDECIDED; UNDECIDED is never a
+  pass, and rules that could not be decided on any line are counted apart. A
+  case file naming a rule the ruleset lacks is a failure. With `--ci`, exits
+  `1` on any failure. Honors `--json`. The roadmap's "detection regression
+  harness"; the name follows SigmaHQ's own regression tests.
+- **`--regression --init`.** Writes a starter case file for each rule that has
+  none, from the example lines `--explain` confirms fire and the knowledge
+  base's attack commands the rule catches, each marked as generated. Never
+  overwrites a file. Seeds 1,032 of the pinned ruleset's 2,686 rules.
+- **`--regression --baseline REPORT.json`.** Compares against a saved
+  `--regression --json` report: lines a rule stopped firing on (its `match:`
+  lines and the knowledge base's attack commands) and benign lines it started
+  firing on. With `--ci`, fails only on those, so a ruleset with known false
+  positives can still be gated on change.
+- **`opseclint_core::regression`.** The same as a library module.
+
+### Changed
+
+- `--benign FILE` now works with `--regression` as well as `--explain`.
+
 ## [1.9.0] - 2026-12-20
 
 "Explain this rule": point opseclint at one Sigma rule and see how it can
