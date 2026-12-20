@@ -6,10 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [1.8.1] - 2026-12-17
+## [1.9.0] - 2026-12-20
 
-Dependency updates, plus the Ezekiel Index harness, which merged before the
-tag. Existing output is unchanged; `--feasibility --json` only gains a field.
+"Explain this rule": point opseclint at one Sigma rule and see how it can
+fire, what it needs that a command line cannot carry, and what benign activity
+it trips on. No dependency changes since 1.8.1.
 
 ### Added
 
@@ -29,6 +30,20 @@ tag. Existing output is unchanged; `--feasibility --json` only gains a field.
   known-benign corpus behind it (`explain::benign_corpus`), which the
   knowledge base's own false-positive tests now read too. The corpus grew from
   54 to 85 lines across the three platforms.
+
+### Fixed
+
+- The `--explain` entries were filed under 1.8.1 when they merged, but 1.8.1
+  was tagged before them and does not include `--explain`. They are listed
+  here, under the release that ships them.
+
+## [1.8.1] - 2026-12-17
+
+Dependency updates, plus the Ezekiel Index harness, which merged before the
+tag. Existing output is unchanged; `--feasibility --json` only gains a field.
+
+### Added
+
 - The Ezekiel Index harness: `scripts/ezekiel-index.sh` scores public Sysmon
   and auditd configs (pinned in `index/sources.json`) against a pinned SigmaHQ
   ruleset and ATT&CK Enterprise 20.1, per technique, as a live / unknown /
@@ -1121,7 +1136,8 @@ tag. Existing output is unchanged; `--feasibility --json` only gains a field.
 - Human / JSON / SARIF output; a `--ci` gate; `--sigma` enrichment from a real
   SigmaHQ checkout with an on-disk cache; a `--platform` selector.
 
-[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.8.1...HEAD
+[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/ezekiellabs/opseclint/compare/v1.8.1...v1.9.0
 [1.8.1]: https://github.com/ezekiellabs/opseclint/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/ezekiellabs/opseclint/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/ezekiellabs/opseclint/compare/v1.6.0...v1.7.0
