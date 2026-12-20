@@ -695,10 +695,12 @@ no first-class event for the class and the activity surfaces indirectly.
 ### Use as a GitHub Action
 
 A composite action ([`action.yml`](action.yml)) downloads a released binary and
-analyzes a path in CI (Linux runners):
+analyzes a path in CI (Linux runners). `@v1` follows the latest 1.x release;
+pin a full tag such as `@v1.9.0` and set `version:` to the same tag for a
+reproducible run (`version` defaults to `latest`):
 
 ```yaml
-- uses: ezekiellabs/opseclint@v1.2.0
+- uses: ezekiellabs/opseclint@v1
   with:
     path: examples/
     platform: linux-auditd # or windows-sysmon | macos-es
