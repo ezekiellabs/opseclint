@@ -790,6 +790,12 @@ Sysmon config plus Sigma rules in, `dead` / `live` / `unknown` /
 `not_analyzed` out), and `describe_coverage`. It speaks stdio, makes no network calls, and reads no
 files — rules and configs are passed inline rather than by path.
 
+[![ezekiellabs/opseclint MCP server](https://glama.ai/mcp/servers/ezekiellabs/opseclint/badges/score.svg)](https://glama.ai/mcp/servers/ezekiellabs/opseclint)
+
+The server is also listed on [Glama](https://glama.ai/mcp/servers/ezekiellabs/opseclint),
+where you can browse its tools, check its quality score, and try it in the
+[MCP Inspector](https://glama.ai/mcp/inspector) before installing.
+
 The three-valued caveat above becomes the whole design here. Agents amplify
 whatever they are given, so an `indeterminate` silently rounded to "not
 detected" is worse than no answer at all: it manufactures evidence of stealth
