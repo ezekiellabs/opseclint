@@ -17,6 +17,7 @@ mod explain;
 mod feasibility;
 mod feasibility_diff;
 mod navigator;
+mod regression;
 mod report;
 mod sarif;
 mod scaffold;
@@ -171,13 +172,55 @@ struct Cli {
     /// With --explain: a file of your own known-benign command lines (one per
     /// line, `#` comments allowed) to measure the rule's false-positive
     /// surface against, alongside the built-in corpus.
+    #[arg(long, value_name = "FILE", help_heading = "Modes")]
+    benign: Option<String>,
+
+    /// Regression-test the rules in --sigma against labeled command lines:
+    /// case files in --cases (YAML: `rule:` a Sigma id, `match:` lines it must
+    /// fire on, `nomatch:` lines it must not), the built-in benign corpus plus
+    /// --benign, and the knowledge base's attack commands. Each judged line
+    /// is PASS, FAIL, or UNDECIDED (the rule keys on a field a command line
+    /// cannot carry). Honors --json; with --ci, fails on any FAIL or unusable
+    /// case file, or with --baseline, on any regression since that report.
     #[arg(
         long,
-        value_name = "FILE",
-        requires = "explain",
+        requires = "sigma",
+        conflicts_with_all = [
+            "command", "path", "telemetry", "check_rule", "coverage_gaps", "scaffold",
+            "verify_detections", "feasibility", "diff", "sarif", "navigator", "explain",
+        ],
         help_heading = "Modes"
     )]
-    benign: Option<String>,
+    regression: bool,
+
+    /// With --regression: a directory of case files (`*.yml`, recursive).
+    /// Optional; without it every rule still runs against the benign corpus
+    /// and the knowledge base's attack commands.
+    #[arg(
+        long,
+        value_name = "DIR",
+        requires = "regression",
+        help_heading = "Modes"
+    )]
+    cases: Option<String>,
+
+    /// With --regression: write a starter case file into --cases for each rule
+    /// that has none, from the example lines --explain confirms fire and the
+    /// knowledge base's attack commands it catches. Never overwrites a file.
+    #[arg(long, requires_all = ["regression", "cases"], conflicts_with = "baseline", help_heading = "Modes")]
+    init: bool,
+
+    /// With --regression: compare against a report saved with
+    /// --regression --json, listing lines a rule stopped firing on and benign
+    /// lines it started firing on. With --ci, fails on any such regression
+    /// rather than on every failing case.
+    #[arg(
+        long,
+        value_name = "REPORT.json",
+        requires = "regression",
+        help_heading = "Modes"
+    )]
+    baseline: Option<String>,
 
     /// Report coverage gaps: actions whose techniques have rules in --sigma but
     /// where none actually fire. Requires --sigma. Honors --json and --diff.
@@ -419,6 +462,188 @@ fn run_explain(cli: &Cli, rule_path: &str) -> ExitCode {
         }
         return ExitCode::from(1);
     }
+    ExitCode::SUCCESS
+}
+
+/// `--regression`: run the ruleset in --sigma against case files and corpora.
+fn run_regression(cli: &Cli) -> ExitCode {
+    use opseclint_core::regression as reg;
+    let dir = std::path::Path::new(cli.sigma.as_deref().expect("clap requires --sigma"));
+    let rulesets = match reg::load_rulesets(dir) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!(
+                "opseclint: could not read rules under '{}': {e}",
+                dir.display()
+            );
+            return ExitCode::from(2);
+        }
+    };
+
+    let mut kbs = Vec::new();
+    for (platform, _) in &rulesets {
+        match kb::load(*platform) {
+            Ok(k) => kbs.push((*platform, k)),
+            Err(e) => {
+                eprintln!("opseclint: failed to load knowledge base: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let kb_for = |p: kb::Platform| kbs.iter().find(|(q, _)| *q == p).map(|(_, k)| k);
+
+    if cli.init {
+        return run_regression_init(cli, dir, &rulesets, &kb_for);
+    }
+
+    let extra: Vec<(String, String)> = match &cli.benign {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(text) => text
+                .lines()
+                .enumerate()
+                .map(|(i, l)| (format!("{path}:{}", i + 1), l.to_string()))
+                .collect(),
+            Err(e) => {
+                eprintln!("opseclint: could not read --benign '{path}': {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => Vec::new(),
+    };
+    let (case_files, problems) = match &cli.cases {
+        Some(c) => match reg::load_case_files(std::path::Path::new(c)) {
+            Ok(x) => x,
+            Err(e) => {
+                eprintln!("opseclint: could not read --cases '{c}': {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => (Vec::new(), Vec::new()),
+    };
+    let corpora: Vec<_> = rulesets
+        .iter()
+        .map(|(p, _)| (*p, reg::Corpora::for_platform(*p, kb_for(*p), &extra)))
+        .collect();
+    let sets: Vec<_> = rulesets
+        .iter()
+        .map(|(p, s)| (*p, s.rules.as_slice()))
+        .collect();
+    let run = reg::run_suite(&sets, case_files, problems, &corpora);
+    let color = !cli.no_color && std::io::stdout().is_terminal();
+
+    if let Some(path) = &cli.baseline {
+        let baseline: reg::Run = match std::fs::read_to_string(path)
+            .map_err(|e| e.to_string())
+            .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+        {
+            Ok(b) => b,
+            Err(e) => {
+                eprintln!(
+                    "opseclint: could not read baseline '{path}': {e} \
+                     (expected a file saved with --regression --json)"
+                );
+                return ExitCode::from(2);
+            }
+        };
+        let delta = match reg::diff(&baseline, &run) {
+            Ok(d) => d,
+            Err(e) => {
+                eprintln!("opseclint: cannot compare against '{path}': {e}");
+                return ExitCode::from(2);
+            }
+        };
+        if cli.json {
+            println!("{}", regression::render_delta_json(&run, &delta, path));
+        } else {
+            print!("{}", regression::render_delta(&run, &delta, path, color));
+        }
+        let n = delta.regressions();
+        if cli.ci && n > 0 {
+            if !cli.json {
+                eprintln!("\nopseclint: CI gate failed — {n} regression(s) since the baseline");
+            }
+            return ExitCode::from(1);
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    if cli.json {
+        println!("{}", regression::render_json(&run));
+    } else {
+        print!("{}", regression::render(&run, color));
+    }
+    let n = run.failures();
+    if cli.ci && n > 0 {
+        if !cli.json {
+            eprintln!("\nopseclint: CI gate failed — {n} failing case(s) or unusable case file(s)");
+        }
+        return ExitCode::from(1);
+    }
+    ExitCode::SUCCESS
+}
+
+/// `--regression --init`: write a starter case file for each rule without one.
+fn run_regression_init<'a>(
+    cli: &Cli,
+    dir: &std::path::Path,
+    rulesets: &[(kb::Platform, opseclint_core::feasibility::RuleSet)],
+    kb_for: &dyn Fn(kb::Platform) -> Option<&'a model::KnowledgeBase>,
+) -> ExitCode {
+    use opseclint_core::regression as reg;
+    let cases = std::path::Path::new(cli.cases.as_deref().expect("clap requires --cases"));
+    if let Err(e) = std::fs::create_dir_all(cases) {
+        eprintln!("opseclint: could not create '{}': {e}", cases.display());
+        return ExitCode::from(2);
+    }
+    let existing: std::collections::HashSet<String> = match reg::load_case_files(cases) {
+        Ok((files, _)) => files.into_iter().map(|(_, cf)| cf.rule).collect(),
+        Err(e) => {
+            eprintln!(
+                "opseclint: could not read --cases '{}': {e}",
+                cases.display()
+            );
+            return ExitCode::from(2);
+        }
+    };
+    let (mut written, mut kept, mut empty) = (0usize, 0usize, 0usize);
+    for (platform, set) in rulesets {
+        for r in &set.rules {
+            if r.rule.is_none() {
+                continue;
+            }
+            if existing.contains(&r.id) {
+                kept += 1;
+                continue;
+            }
+            let Ok(yaml) = std::fs::read_to_string(dir.join(&r.path)) else {
+                continue;
+            };
+            let Some((id, text)) = reg::scaffold_case(&yaml, *platform, kb_for(*platform)) else {
+                empty += 1;
+                continue;
+            };
+            if id != r.id {
+                // A multi-document file: --explain read a different document.
+                empty += 1;
+                continue;
+            }
+            let path = cases.join(format!("{id}.yml"));
+            if path.exists() {
+                kept += 1;
+                continue;
+            }
+            if let Err(e) = std::fs::write(&path, text) {
+                eprintln!("opseclint: could not write '{}': {e}", path.display());
+                return ExitCode::from(2);
+            }
+            written += 1;
+        }
+    }
+    eprintln!(
+        "opseclint: wrote {written} case file(s) to {}; {kept} rule(s) already had one; \
+         {empty} rule(s) yielded no confirmed firing line (host-only fields, or no example could be built)",
+        cases.display()
+    );
     ExitCode::SUCCESS
 }
 
@@ -687,6 +912,16 @@ fn main() -> ExitCode {
     // --feasibility reads a ruleset and a sensor config; no command input.
     if cli.feasibility {
         return run_feasibility(&cli);
+    }
+
+    if cli.benign.is_some() && cli.explain.is_none() && !cli.regression {
+        eprintln!("opseclint: --benign needs --explain or --regression");
+        return ExitCode::from(2);
+    }
+
+    // --regression reads a ruleset and case files; no command input.
+    if cli.regression {
+        return run_regression(&cli);
     }
 
     // --explain reads one rule file; its corpora are built in (or --benign).

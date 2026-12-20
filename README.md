@@ -172,6 +172,7 @@ opseclint script.sh --navigator     # ATT&CK Navigator layer (JSON)
 opseclint script.sh --sigma ./sigma # enrich with a real SigmaHQ checkout
 opseclint script.sh --check-rule r.yml    # does this Sigma rule fire on each line?
 opseclint --explain r.yml                 # how can this rule fire, and what benign lines does it hit?
+opseclint --regression --sigma ./sigma --cases tests/   # regression-test a ruleset against labeled command lines
 opseclint script.sh --sigma ./sigma --coverage-gaps   # which actions no rule catches
 opseclint script.sh --scaffold       # starter Sigma rule(s) per action (YAML)
 opseclint --sigma ./sigma --verify-detections --platform windows   # do the KB's Sigma claims fire?
@@ -364,6 +365,75 @@ Against the pinned SigmaHQ ruleset it builds a confirmed example for 1,299 of
 the 1,942 ways its 1,462 Linux, macOS and Windows `process_creation` rules can
 fire. A way with no example is not proven unreachable: it needs host
 telemetry, a regex, or values that do not compose into one command line.
+
+### Regression-test a ruleset (`--regression`)
+
+Detection engineers edit rules constantly, usually with no test suite.
+`--regression` is one: each rule gets command lines it must fire on and lines
+it must not, kept in small YAML case files keyed by the rule's Sigma `id`, and
+the whole ruleset is checked against them on every change. The name follows
+SigmaHQ's own regression tests, which replay recorded sample events; these use
+command lines instead, so they need no sensor samples.
+
+```yaml
+# tests/clear-logs.yml
+rule: 80915f59-9b56-4616-9de0-fd0dea6c12fe   # Linux Logs Clearing Attempts
+match:
+  - "shred -u /var/log/auth.log"
+nomatch:
+  - "rm -rf target/debug"
+```
+
+```console
+$ opseclint --regression --sigma sigma/rules --cases tests/
+opseclint · regression
+────────────────────────────────────────────────────────────
+ 2686 rules run, 1 with case files
+ 36955 pass  7 fail  31080 undecided
+ 1271 rule(s) could not be decided on any line: they key on fields a command line does not carry, so they were not tested
+
+ ✗ File or Folder Permissions Change
+   linux/auditd/execve/lnx_auditd_file_or_folder_permissions.yml · 74c01ace-…
+   [benign] chmod 644 index.html  should not fire, did
+     benign
+ …
+```
+
+Every Linux, Windows and macOS detection rule under `--sigma` also runs
+against the built-in benign corpus (plus `--benign FILE`) and the knowledge
+base's attack commands for its platform. Each judged line is PASS, FAIL or
+UNDECIDED, and UNDECIDED is never a pass: a rule keyed on `ParentImage` or
+`EventID` cannot be settled from a command line, and the summary counts those
+rules apart so "0 failures" cannot hide "0 rules tested". A case file naming
+a rule the ruleset no longer has is a failure too.
+
+**Start from something.** `--init` writes a starter case file for every rule
+that has none, from the example lines `--explain` confirms fire and the
+knowledge base's attack commands the rule catches, each marked as generated.
+It never overwrites a file. Against the pinned SigmaHQ ruleset it seeds 1,032
+of 2,686 rules; the rest need host telemetry or have no line that composes.
+Generated lines prove only that a rule fires today: they catch a regression,
+not a wrong rule. Add `nomatch:` lines of your own.
+
+```bash
+opseclint --regression --sigma sigma/rules --cases tests/ --init
+```
+
+**Gate a pull request on it.** `--ci` exits `1` on any failing line or
+unusable case file. On a ruleset with known false positives, save a report on
+the base branch and gate on change instead: `--baseline` lists lines a rule
+stopped firing on (its own `match:` lines and the knowledge base's attack
+commands) and benign lines it started firing on, and `--ci` then fails only on
+those. The knowledge base's commands mean a rule with no case file still
+reports when an edit stops it catching a modeled attack.
+
+```bash
+opseclint --regression --sigma base/rules --cases tests/ --json > base.json
+opseclint --regression --sigma rules --cases tests/ --baseline base.json --ci
+```
+
+Each command on a compound line is evaluated with the whole line as its
+`CommandLine`, as everywhere else here, so write one command per case line.
 
 ### Coverage gaps (`--coverage-gaps`)
 
@@ -754,6 +824,7 @@ opseclint examples/macos-postex.sh    --platform macos-es        # keychain, Gat
 - [Sigma rule-logic evaluator](docs/design/rule-logic-evaluator.md): three-valued `FIRES` / `NO-FIRE` / `INDETERMINATE`, via `--check-rule`
 - `--coverage-gaps`: flag actions whose techniques have rules but where none fire
 - Explain a rule: the ways a Sigma rule can fire, with a confirmed example command for each where one can be built, and what it hits in a benign corpus (built-in or your own), via `--explain`
+- Regression tests for a ruleset: labeled `match:` / `nomatch:` command lines per rule, the benign corpus, and the knowledge base's attack commands, gated in CI or against a saved baseline, via `--regression`
 - [Detection feasibility](docs/design/detection-feasibility.md): which Sigma rules can never fire given a host's auditd or Sysmon config, via `--feasibility`
 - macOS/Endpoint Security KB at breadth parity with Linux/Windows (66 entries)
 - Sigma's auditd rules answered with auditd's own records: `SYSCALL`, `EXECVE`
