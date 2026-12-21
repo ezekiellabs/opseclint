@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-21
+
+Regression tests for a Sigma ruleset: say which command lines each rule must
+and must not fire on, and gate a ruleset on it in CI. No dependency changes
+since 1.9.0.
+
 ### Added
 
 - **`--regression --sigma DIR`.** Regression tests for a Sigma ruleset,
@@ -1163,7 +1169,8 @@ tag. Existing output is unchanged; `--feasibility --json` only gains a field.
 - Human / JSON / SARIF output; a `--ci` gate; `--sigma` enrichment from a real
   SigmaHQ checkout with an on-disk cache; a `--platform` selector.
 
-[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.10.0...HEAD
+[1.10.0]: https://github.com/ezekiellabs/opseclint/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/ezekiellabs/opseclint/compare/v1.8.1...v1.9.0
 [1.8.1]: https://github.com/ezekiellabs/opseclint/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/ezekiellabs/opseclint/compare/v1.7.0...v1.8.0
