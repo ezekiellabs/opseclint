@@ -77,6 +77,10 @@ struct Words {
     fed_rules: &'static str,
     records: &'static str,
     unmodeled: &'static str,
+    /// What the verdicts are relative to: "this config", "this field list".
+    basis: &'static str,
+    /// The DEAD section's gloss.
+    dead_why: &'static str,
 }
 
 fn words(cfg: &dyn Collection) -> Words {
@@ -87,6 +91,17 @@ fn words(cfg: &dyn Collection) -> Words {
             fed_rules: "Sysmon-fed rule(s)",
             records: "Sysmon events",
             unmodeled: "exclude rule(s) with negated or lexicographic conditions",
+            basis: "this config",
+            dead_why: "what the config never produces",
+        },
+        "siem" => Words {
+            sensor: "siem",
+            config_rules: "indexed field(s)",
+            fed_rules: "in-scope rule(s)",
+            records: "a log source in --siem-scope",
+            unmodeled: "unmodeled filter(s)",
+            basis: "this field list",
+            dead_why: "a field the list never shows",
         },
         _ => Words {
             sensor: "auditd",
@@ -94,6 +109,8 @@ fn words(cfg: &dyn Collection) -> Words {
             fed_rules: "auditd-fed rule(s)",
             records: "auditd records",
             unmodeled: "filtered never/exclude rule(s)",
+            basis: "this config",
+            dead_why: "what the config never produces",
         },
     }
 }
@@ -256,11 +273,12 @@ pub fn render(
         );
     } else {
         out += &format!(
-            "{} {} of {} {} can never fire with this config.\n",
+            "{} {} of {} {} can never fire with {}.\n",
             p.bold(theme::FG, "At least"),
             p.bold(theme::RED, &s.dead.to_string()),
             analyzed,
-            w.fed_rules
+            w.fed_rules,
+            w.basis
         );
         out += &format!(
             "  {}  {}  {}\n",
@@ -273,17 +291,15 @@ pub fn render(
         out += &p.paint(
             theme::COMMENT,
             &format!(
-                "  {not_analyzed} other rule(s) were not analyzed: this config does not describe their log source.\n"
+                "  {not_analyzed} other rule(s) were not analyzed: {} does not describe their log source.\n",
+                w.basis
             ),
         );
     }
 
+    let dead_heading = format!("provably cannot fire — {}", w.dead_why);
     let sections = [
-        (
-            Verdict::Dead,
-            theme::RED,
-            "provably cannot fire — what the config never produces",
-        ),
+        (Verdict::Dead, theme::RED, dead_heading.as_str()),
         (
             Verdict::Unknown,
             theme::YELLOW,

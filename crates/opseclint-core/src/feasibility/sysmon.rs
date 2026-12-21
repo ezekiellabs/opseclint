@@ -529,6 +529,7 @@ impl SysmonConfig {
                     owned.push(ClauseView {
                         field,
                         patterns: Some(values.iter().map(|v| v.to_string()).collect()),
+                        absent_ok: false,
                     });
                 }
                 let all: Vec<&ClauseView> = clauses.iter().chain(owned.iter()).collect();

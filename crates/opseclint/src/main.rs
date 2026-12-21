@@ -259,7 +259,7 @@ struct Cli {
 
     /// Detection feasibility: which rules in --sigma can never fire given what
     /// the host collects (--audit-rules for auditd, --sysmon-config for
-    /// Sysmon). Each rule is DEAD (provably cannot fire), LIVE (the records it
+    /// Sysmon) or what a SIEM has indexed (--siem-fields). Each rule is DEAD (provably cannot fire), LIVE (the records it
     /// needs are collected unfiltered), UNKNOWN (only filtered collection could
     /// feed it), or NOT-ANALYZED (its log source is not described by the
     /// config). Honors --json; with --ci, fails when any rule is DEAD.
@@ -305,6 +305,42 @@ struct Cli {
         help_heading = "Modes"
     )]
     sysmon_config: Option<String>,
+
+    /// A SIEM's indexed field list, for --feasibility without a sensor
+    /// config: an Elasticsearch `_mapping` or `_field_caps` response, a Splunk
+    /// `| fieldsummary` export (CSV or JSON), or one field name per line.
+    /// Repeat to combine lists. A rule is DEAD when every way it can fire needs
+    /// a field that is not in the list. Needs --siem-scope.
+    #[arg(
+        long,
+        value_name = "PATH",
+        requires_all = ["feasibility", "siem_scope"],
+        conflicts_with_all = ["audit_rules", "sysmon_config"],
+        help_heading = "Modes"
+    )]
+    siem_fields: Vec<String>,
+
+    /// Which rules --siem-fields describes: `PRODUCT[/CATEGORY[/SERVICE]]`,
+    /// comma-separated, one product (e.g. `windows/process_creation`). Rules
+    /// outside it are NOT-ANALYZED.
+    #[arg(
+        long,
+        value_name = "SCOPE",
+        requires = "siem_fields",
+        help_heading = "Modes"
+    )]
+    siem_scope: Option<String>,
+
+    /// Extra Sigma → SIEM field names for --siem-fields, as YAML
+    /// (`Image: proc_path` or `Image: [a, b]`), for fields your SIEM renames
+    /// beyond the built-in ECS and Splunk CIM names.
+    #[arg(
+        long,
+        value_name = "FILE",
+        requires = "siem_fields",
+        help_heading = "Modes"
+    )]
+    siem_field_map: Option<String>,
 
     /// Compare this run against a previously saved --json report and show the
     /// coverage delta. On its own, diffs findings (added / removed / changed);
@@ -770,9 +806,20 @@ fn run_verify(cli: &Cli) -> ExitCode {
 /// --sysmon-config.
 fn run_feasibility(cli: &Cli) -> ExitCode {
     use opseclint_core::feasibility::{Collection, auditd::AuditConfig, sysmon::SysmonConfig};
-    let (cfg, platform, product): (Box<dyn Collection>, &str, &str) = if let Some(path) =
-        cli.sysmon_config.as_deref()
+    let siem_platform: String;
+    let (cfg, platform, product): (Box<dyn Collection>, &str, &str) = if !cli.siem_fields.is_empty()
     {
+        match load_siem_fields(cli) {
+            Ok((list, product)) => {
+                siem_platform = format!("{product}-siem");
+                (Box::new(list), siem_platform.as_str(), product)
+            }
+            Err(e) => {
+                eprintln!("opseclint: {e}");
+                return ExitCode::from(2);
+            }
+        }
+    } else if let Some(path) = cli.sysmon_config.as_deref() {
         if cli.platform == kb::Platform::MacosEs {
             eprintln!("opseclint: --sysmon-config reads Windows rules; drop --platform macos-es");
             return ExitCode::from(2);
@@ -804,7 +851,7 @@ fn run_feasibility(cli: &Cli) -> ExitCode {
         }
     } else {
         eprintln!(
-            "opseclint: --feasibility needs a sensor config: --audit-rules PATH or --sysmon-config PATH"
+            "opseclint: --feasibility needs a sensor config or a field list: --audit-rules PATH, --sysmon-config PATH or --siem-fields PATH --siem-scope SCOPE"
         );
         return ExitCode::from(2);
     };
@@ -852,6 +899,47 @@ fn run_feasibility(cli: &Cli) -> ExitCode {
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
+}
+
+/// Read --siem-fields, --siem-scope and --siem-field-map into a field list,
+/// with the product the scope names.
+fn load_siem_fields(
+    cli: &Cli,
+) -> Result<(opseclint_core::feasibility::siem::FieldList, &'static str), String> {
+    use opseclint_core::feasibility::siem::{FieldList, Scope};
+    let scope = cli
+        .siem_scope
+        .as_deref()
+        .expect("clap requires --siem-scope");
+    let scopes = Scope::parse_list(scope).map_err(|e| format!("--siem-scope: {e}"))?;
+    let product = match scopes[0].product.as_str() {
+        "windows" => "windows",
+        "linux" => "linux",
+        "macos" => "macos",
+        other => {
+            return Err(format!(
+                "--siem-scope: product '{other}' is not windows, linux or macos"
+            ));
+        }
+    };
+    let mut list = FieldList::new(scopes);
+    for path in &cli.siem_fields {
+        list.add_file(std::path::Path::new(path))
+            .map_err(|e| format!("could not read field list '{path}': {e}"))?;
+    }
+    if list.is_empty() {
+        return Err(format!(
+            "no field names found in {}; expected an Elastic mapping, a Splunk fieldsummary export or one field per line",
+            cli.siem_fields.join(", ")
+        ));
+    }
+    if let Some(path) = cli.siem_field_map.as_deref() {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("could not read field map '{path}': {e}"))?;
+        list.add_map_text(&text)
+            .map_err(|e| format!("--siem-field-map '{path}': {e}"))?;
+    }
+    Ok((list, product))
 }
 
 /// `--feasibility --diff`: compare this run's verdicts against a saved

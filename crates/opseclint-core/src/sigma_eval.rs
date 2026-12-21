@@ -342,6 +342,11 @@ struct FieldMatch {
     unsupported_mods: Vec<String>,
     /// `field|…: null` — the rule asserts the field is absent.
     null_values: bool,
+    /// A record *without* this field can satisfy the clause: a `null` among
+    /// the values (alone or in a list), an empty-string value, or
+    /// `|exists: false`. Read by feasibility checks that know which fields a
+    /// data source carries; the matcher itself does not use it.
+    absent_ok: bool,
 }
 
 /// The cached form of a [`FieldMatch`]: the source key and the raw values,
@@ -358,11 +363,15 @@ struct FieldMatchRepr {
     key: String,
     #[serde(default)]
     values: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    absent_ok: bool,
 }
 
 impl From<FieldMatchRepr> for FieldMatch {
     fn from(r: FieldMatchRepr) -> Self {
-        lower(&r.key, r.values)
+        let mut f = lower(&r.key, r.values);
+        f.absent_ok |= r.absent_ok;
+        f
     }
 }
 
@@ -371,6 +380,7 @@ impl From<FieldMatch> for FieldMatchRepr {
         FieldMatchRepr {
             key: f.key,
             values: f.values,
+            absent_ok: f.absent_ok,
         }
     }
 }
@@ -609,6 +619,7 @@ fn lower(key: &str, values: Vec<String>) -> FieldMatch {
         needles,
         unsupported_mods,
         null_values,
+        absent_ok: false,
     }
 }
 
@@ -617,7 +628,16 @@ fn parse_field_match(key: &str, val: &Value) -> FieldMatch {
         Value::Sequence(seq) => seq.iter().filter_map(value_to_string).collect(),
         other => value_to_string(other).into_iter().collect(),
     };
-    lower(key, values)
+    let has_null = match val {
+        Value::Sequence(seq) => seq.is_empty() || seq.iter().any(Value::is_null),
+        other => other.is_null(),
+    };
+    let mut f = lower(key, values);
+    let exists_false = f.unsupported_mods.iter().any(|m| m == "exists")
+        && f.values.iter().any(|v| v.eq_ignore_ascii_case("false"));
+    f.absent_ok =
+        f.null_values || has_null || exists_false || f.values.iter().any(|v| v.is_empty());
+    f
 }
 
 fn parse_fields_map(m: &serde_norway::Mapping) -> Vec<FieldMatch> {
@@ -1480,6 +1500,9 @@ fn eval_cond(cond: &Cond, searches: &HashMap<String, Search>, event: &Event) -> 
 pub(crate) struct ClauseView<'a> {
     pub field: &'a str,
     pub patterns: Option<Vec<String>>,
+    /// A record that lacks `field` can still satisfy this clause (`null`,
+    /// an empty value, `|exists: false`).
+    pub absent_ok: bool,
 }
 
 /// A search, as the conjunctions it is made of.
@@ -1514,6 +1537,7 @@ fn clause_view(f: &FieldMatch) -> ClauseView<'_> {
     ClauseView {
         field: &f.field,
         patterns: globs(),
+        absent_ok: f.absent_ok,
     }
 }
 

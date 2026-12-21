@@ -237,6 +237,34 @@ jobs:
             --navigator > feas-layer.json
           test "$(jq '[.techniques[] | select(.score == 0)] | length' feas-layer.json)" -gt 0
 
+      - name: Feasibility against a SIEM field list
+        # A Sysmon process-creation index mapped to ECS (as an Elastic mapping)
+        # carries every field SigmaHQ's process_creation rules read, so none is
+        # dead; a list with only Image and CommandLine leaves some dead (the
+        # ParentImage rules) and some live. Exact counts move with the pin.
+        run: |
+          set -euo pipefail
+          siem() {
+            ./target/release/opseclint --feasibility --sigma sigma-rules/rules \
+              --siem-fields "tests/fixtures/feasibility/$1" \
+              --siem-scope windows/process_creation --json
+          }
+          ecs=$(siem siem-sysmon-process-mapping.json)
+          thin=$(siem siem-image-commandline.txt)
+          echo "$ecs" | jq '.summary'
+          echo "$thin" | jq '.summary'
+          test "$(echo "$ecs" | jq '.summary.dead')" -eq 0
+          test "$(echo "$ecs" | jq '.summary.live')" -gt 0
+          test "$(echo "$thin" | jq '.summary.dead')" -gt 0
+          test "$(echo "$thin" | jq '.summary.live')" -gt 0
+          test "$(echo "$thin" | jq '[.rules[] | select(.verdict == "dead") | .reasons[].summary | select(contains("ParentImage"))] | length')" -gt 0
+          if ./target/release/opseclint --feasibility --sigma sigma-rules/rules \
+              --siem-fields tests/fixtures/feasibility/siem-image-commandline.txt \
+              --siem-scope windows/process_creation --ci --no-color > /dev/null; then
+            echo "::error::--siem-fields --ci passed with rules dead"
+            exit 1
+          fi
+
       - name: Explain rules from the pinned SigmaHQ ruleset
         run: |
           set -euo pipefail

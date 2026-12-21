@@ -25,10 +25,12 @@
 //! doubtful case lands in `Unknown`. Read the dead count as "at least this
 //! many", never "exactly this many". See `docs/design/detection-feasibility.md`.
 //!
-//! Two collection models: auditd ([`auditd`]) and Sysmon ([`sysmon`]). Both
+//! Two collection models, auditd ([`auditd`]) and Sysmon ([`sysmon`]), and a
+//! sensor-agnostic one: the fields a SIEM has indexed ([`siem`]). All three
 //! implement [`Collection`], which is what a report renders.
 
 pub mod auditd;
+pub mod siem;
 pub mod sysmon;
 
 use std::collections::BTreeSet;
@@ -525,5 +527,29 @@ impl Collection for sysmon::SysmonConfig {
     }
     fn assess(&self, rule: &LoadedRule) -> Assessment {
         sysmon::SysmonConfig::assess(self, rule)
+    }
+}
+
+impl Collection for siem::FieldList {
+    fn kind(&self) -> &'static str {
+        "siem"
+    }
+    fn files(&self) -> &[String] {
+        &self.files
+    }
+    fn rule_count(&self) -> usize {
+        self.len()
+    }
+    fn warnings(&self) -> &[(Citation, String)] {
+        &self.warnings
+    }
+    fn unmodeled_filters(&self) -> Vec<&Citation> {
+        Vec::new()
+    }
+    fn notes(&self) -> Vec<String> {
+        siem::FieldList::notes(self)
+    }
+    fn assess(&self, rule: &LoadedRule) -> Assessment {
+        siem::FieldList::assess(self, rule)
     }
 }
