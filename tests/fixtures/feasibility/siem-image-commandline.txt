@@ -1,0 +1,3 @@
+# A field list that indexes only the image path and the command line.
+Image
+CommandLine

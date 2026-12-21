@@ -395,6 +395,10 @@ pub enum SensorArg {
     Auditd,
     /// Windows Sysmon: `config` is a Sysmon configuration XML.
     Sysmon,
+    /// A SIEM's indexed fields: `config` is an Elasticsearch `_mapping` or
+    /// `_field_caps` response, a Splunk `| fieldsummary` export (CSV or JSON),
+    /// or one field name per line. Needs `siem_scope`.
+    Siem,
 }
 
 /// The four-valued feasibility verdict. Deliberately not a boolean: only

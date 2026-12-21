@@ -178,6 +178,7 @@ opseclint script.sh --scaffold       # starter Sigma rule(s) per action (YAML)
 opseclint --sigma ./sigma --verify-detections --platform windows   # do the KB's Sigma claims fire?
 opseclint --feasibility --sigma ./sigma --audit-rules /etc/audit/rules.d   # which rules can never fire here?
 opseclint --feasibility --sigma ./sigma --sysmon-config sysmonconfig.xml  # same, for a Sysmon config
+opseclint --feasibility --sigma ./sigma --siem-fields mapping.json --siem-scope windows/process_creation  # same, for what your SIEM indexed
 opseclint --feasibility --sigma ./sigma --sysmon-config new.xml --diff base.json --ci  # did this edit take rules dark?
 opseclint --feasibility --sigma ./sigma --sysmon-config sysmonconfig.xml --navigator > dark.json  # ATT&CK layer of dead techniques
 opseclint script.sh --ci --threshold 70   # exit 1 if loudest action >= 70
@@ -542,6 +543,43 @@ and event types the config does not mention read `UNKNOWN`. The report notes
 that `process_creation` and `registry_*` can also come from the Security log,
 which a Sysmon config does not describe.
 
+#### What did your SIEM actually index? (`--siem-fields`)
+
+No sensor config to hand, or more than one sensor feeding the same index? Give
+feasibility the field list the SIEM itself reports, and say which rules it
+describes:
+
+```console
+$ printf 'Image\nCommandLine\n' > fields.txt
+$ opseclint --feasibility --sigma sigma/rules --siem-fields fields.txt --siem-scope windows/process_creation
+At least 242 of 1183 in-scope rule(s) can never fire with this field list.
+  DEAD 242  LIVE 941  UNKNOWN 0
+
+DEAD · provably cannot fire — a field the list never shows
+   173  field `ParentImage` is not in the field list (also tried: process.parent.executable, parent_process_path, parent_process_exec)
+```
+
+That is a deliberately thin list against the pinned SigmaHQ ruleset; an
+ECS-mapped Sysmon process index (`curl 'localhost:9200/logs-windows.sysmon_operational-*/_mapping'`)
+leaves none dead. `--siem-fields` reads an Elasticsearch `_mapping` or `_field_caps` response
+(runtime and multi-fields included), a Splunk `| fieldsummary` export as CSV or
+JSON, or one field name per line; repeat it to combine lists. `--siem-scope` is
+`PRODUCT[/CATEGORY[/SERVICE]]`, comma-separated, one product: rules outside it
+are `NOT-ANALYZED`, because a Sysmon index's fields say nothing about
+PowerShell rules.
+
+A rule is `DEAD` when every way it can fire needs a field that is not in the
+list. That is a claim about the data the list came from: an Elastic mapping
+only gains a field once a document carries it, and `fieldsummary` covers
+search-time extractions over the window you searched. A `null`, empty or
+`|exists: false` match needs no field, and a field under a `not` never kills a
+rule. Field names compare case-insensitively, whole or by final dotted segment
+(`winlog.event_data.Image` carries `Image`), and through built-in ECS and
+Splunk CIM names. A field your SIEM renames some other way reads as missing, so
+each `DEAD` names the field and every name tried; add yours with
+`--siem-field-map map.yml` (`Image: proc_path`, or a list). `--diff`,
+`--navigator`, `--json` and `--ci` work as they do for a sensor config.
+
 #### Did this config change take anything dark? (`--feasibility --diff`)
 
 Save a feasibility report with `--json`, edit the config, and diff the new run
@@ -788,8 +826,8 @@ cargo install opseclint-mcp
 Six tools: `analyze_command`, `lookup_technique`, `evaluate_sigma_rule`,
 `explain_sigma_rule` (the `--explain` analysis, with your own benign commands
 passed inline), `check_feasibility` (the `--feasibility` analysis: an auditd or
-Sysmon config plus Sigma rules in, `dead` / `live` / `unknown` /
-`not_analyzed` out), and `describe_coverage`. It speaks stdio, makes no network calls, and reads no
+Sysmon config, or a SIEM field list with its scope, plus Sigma rules in,
+`dead` / `live` / `unknown` / `not_analyzed` out), and `describe_coverage`. It speaks stdio, makes no network calls, and reads no
 files — rules and configs are passed inline rather than by path.
 
 [![ezekiellabs/opseclint MCP server](https://glama.ai/mcp/servers/ezekiellabs/opseclint/badges/score.svg)](https://glama.ai/mcp/servers/ezekiellabs/opseclint)
@@ -833,7 +871,7 @@ opseclint examples/macos-postex.sh    --platform macos-es        # keychain, Gat
 - `--coverage-gaps`: flag actions whose techniques have rules but where none fire
 - Explain a rule: the ways a Sigma rule can fire, with a confirmed example command for each where one can be built, and what it hits in a benign corpus (built-in or your own), via `--explain`
 - Regression tests for a ruleset: labeled `match:` / `nomatch:` command lines per rule, the benign corpus, and the knowledge base's attack commands, gated in CI or against a saved baseline, via `--regression`
-- [Detection feasibility](docs/design/detection-feasibility.md): which Sigma rules can never fire given a host's auditd or Sysmon config, via `--feasibility`
+- [Detection feasibility](docs/design/detection-feasibility.md): which Sigma rules can never fire given a host's auditd or Sysmon config, or a SIEM's indexed fields, via `--feasibility`
 - macOS/Endpoint Security KB at breadth parity with Linux/Windows (66 entries)
 - Sigma's auditd rules answered with auditd's own records: `SYSCALL`, `EXECVE`
   and one `PATH` per file touched, synthesized from a command line and asked
@@ -881,10 +919,11 @@ Honest about what isn't done yet:
   the `sysinfo` a rule asks after. `key` is the tag on the host's own audit
   rule. Guessing any of the three would refute rules that really do fire;
   recorded telemetry resolves the first two.
-- **`--feasibility` reads auditd and Sysmon configs, not ESF.** ESF is
-  deprioritized: 67 of SigmaHQ's 69 macOS rules are `process_creation`, so a
-  subscription list would move little. An index-field dump is not started
-  either. Linux
+- **`--feasibility` reads auditd and Sysmon configs and SIEM field lists, not
+  ESF.** ESF is deprioritized: 67 of SigmaHQ's 69 macOS rules are
+  `process_creation`, so a subscription list would move little. A field list
+  checks that fields exist, not their values, and knows only the renames in
+  its ECS / CIM table plus `--siem-field-map`. Linux
   `process_creation` is assessed only with `--process-creation auditd`, and
   only through auditd; a host that feeds it from another sensor still reads
   `NOT-ANALYZED`.

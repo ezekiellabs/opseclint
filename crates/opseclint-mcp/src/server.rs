@@ -132,6 +132,15 @@ pub struct FeasibilityArgs {
     /// rules read `not_analyzed`.
     #[serde(default)]
     pub process_creation_from_auditd: bool,
+    /// siem only, and required there: which rules the field list describes,
+    /// as `product[/category[/service]]`, comma-separated, one product (e.g.
+    /// `windows/process_creation`). Rules outside it read `not_analyzed`.
+    #[serde(default)]
+    pub siem_scope: Option<String>,
+    /// siem only: extra Sigma → SIEM field names, as YAML
+    /// (`Image: proc_path` or `Image: [a, b]`), for fields the SIEM renames.
+    #[serde(default)]
+    pub siem_field_map: Option<String>,
 }
 
 /// Bounds on `check_feasibility` input, so one call cannot pin the server.
@@ -564,15 +573,26 @@ impl Opseclint {
     /// Which rules can never fire under a sensor config.
     #[tool(
         name = "check_feasibility",
-        description = "Given a sensor config (auditd audit.rules or a Sysmon config XML) and Sigma rules as text, report which rules can never fire because the config never produces the records they need. FOUR-VALUED: dead (proven), live (records collected; can fire, not will), unknown (filtered collection only — NOT dead), not_analyzed (not checked). Each dead rule cites the config line responsible. `dead` is a floor: never report an `unknown` rule as blind."
+        description = "Given a sensor config (auditd audit.rules or a Sysmon config XML), or a SIEM's indexed field list (sensor `siem`, with `siem_scope`), and Sigma rules as text, report which rules can never fire because the config never produces the records they need, or the SIEM never indexed a field they need. FOUR-VALUED: dead (proven), live (records collected; can fire, not will), unknown (filtered collection only — NOT dead), not_analyzed (not checked). Each dead rule cites the config line responsible, or names the missing field. `dead` is a floor: never report an `unknown` rule as blind."
     )]
     fn check_feasibility(
         &self,
         Parameters(args): Parameters<FeasibilityArgs>,
     ) -> Result<Json<FeasibilityOutput>, ErrorData> {
         use opseclint_core::feasibility::{
-            Collection, RuleSet, Summary, auditd::AuditConfig, sysmon::SysmonConfig,
+            Collection, RuleSet, Summary,
+            auditd::AuditConfig,
+            siem::{FieldList, Scope},
+            sysmon::SysmonConfig,
         };
+        if args.sensor != SensorArg::Siem
+            && (args.siem_scope.is_some() || args.siem_field_map.is_some())
+        {
+            return Err(ErrorData::invalid_params(
+                "`siem_scope` and `siem_field_map` apply to the siem sensor only",
+                None,
+            ));
+        }
         if args.config.len() > MAX_FEASIBILITY_CONFIG {
             return Err(ErrorData::invalid_params(
                 format!("`config` is larger than {MAX_FEASIBILITY_CONFIG} bytes"),
@@ -608,6 +628,43 @@ impl Opseclint {
                     )
                 })?;
                 (Box::new(c), "windows", "Windows")
+            }
+            SensorArg::Siem => {
+                if args.process_creation_from_auditd {
+                    return Err(ErrorData::invalid_params(
+                        "`process_creation_from_auditd` applies to the auditd sensor only",
+                        None,
+                    ));
+                }
+                let Some(scope) = args.siem_scope.as_deref() else {
+                    return Err(ErrorData::invalid_params(
+                        "the siem sensor needs `siem_scope` (e.g. `windows/process_creation`): which rules the field list describes",
+                        None,
+                    ));
+                };
+                let scopes = Scope::parse_list(scope)
+                    .map_err(|e| ErrorData::invalid_params(format!("`siem_scope`: {e}"), None))?;
+                let mut list = FieldList::new(scopes);
+                list.add_text("fields", &args.config);
+                if let Some(map) = &args.siem_field_map {
+                    list.add_map_text(map).map_err(|e| {
+                        ErrorData::invalid_params(format!("`siem_field_map`: {e}"), None)
+                    })?;
+                }
+                let product: &'static str = match list.product() {
+                    "windows" => "windows",
+                    "linux" => "linux",
+                    "macos" => "macos",
+                    other => {
+                        return Err(ErrorData::invalid_params(
+                            format!(
+                                "`siem_scope`: product '{other}' is not windows, linux or macos"
+                            ),
+                            None,
+                        ));
+                    }
+                };
+                (Box::new(list), product, "SIEM")
             }
         };
 
@@ -663,6 +720,9 @@ impl Opseclint {
             )
         };
         let mut limits: Vec<String> = FEASIBILITY_LIMITS.iter().map(|l| l.to_string()).collect();
+        if args.sensor == SensorArg::Siem {
+            limits.extend(cfg.notes());
+        }
         if !cfg.unmodeled_filters().is_empty() {
             limits.push(format!(
                 "{} config filter(s) that drop a slice of events were not compared against rule content (e.g. {}); they never make a rule dead.",
@@ -916,6 +976,8 @@ detection:
                 config: config.into(),
                 rules: rules.iter().map(|r| r.to_string()).collect(),
                 process_creation_from_auditd: false,
+                siem_scope: None,
+                siem_field_map: None,
             }))
             .expect("valid input")
             .0
@@ -984,10 +1046,51 @@ detection:
                 config: "<not xml".into(),
                 rules: vec![IMAGE_KEYED.into()],
                 process_creation_from_auditd: false,
+                siem_scope: None,
+                siem_field_map: None,
             }))
             .err()
             .expect("a malformed config is refused");
         assert!(err.message.contains("Sysmon config"), "{err:?}");
+    }
+
+    fn siem(config: &str, scope: Option<&str>) -> Result<FeasibilityOutput, ErrorData> {
+        server()
+            .check_feasibility(Parameters(FeasibilityArgs {
+                sensor: SensorArg::Siem,
+                config: config.into(),
+                rules: vec![IMAGE_KEYED.into()],
+                process_creation_from_auditd: false,
+                siem_scope: scope.map(str::to_string),
+                siem_field_map: None,
+            }))
+            .map(|j| j.0)
+    }
+
+    #[test]
+    fn feasibility_against_a_siem_field_list_names_the_missing_field() {
+        let out = siem("User\nHostname\n", Some("windows/process_creation")).expect("valid");
+        assert_eq!(out.counts.dead, 1, "{out:?}");
+        assert!(
+            out.rules[0].reasons.iter().any(|r| r.contains("`Image`")),
+            "{:?}",
+            out.rules
+        );
+        assert!(out.limits.iter().any(|l| l.contains("--siem-field-map")));
+        let out = siem(
+            "process.executable\nprocess.command_line\n",
+            Some("windows"),
+        )
+        .expect("valid");
+        assert_eq!(out.counts.live, 1, "{out:?}");
+    }
+
+    #[test]
+    fn feasibility_against_a_siem_needs_a_scope() {
+        let err = siem("Image\n", None).expect_err("refused");
+        assert!(err.message.contains("siem_scope"), "{err:?}");
+        let err = siem("Image\n", Some("windows,linux")).expect_err("refused");
+        assert!(err.message.contains("same product"), "{err:?}");
     }
 
     // --- tool behaviour -----------------------------------------------------

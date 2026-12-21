@@ -6,6 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--feasibility --siem-fields PATH --siem-scope SCOPE`.** Detection
+  feasibility against what a SIEM has indexed, rather than a sensor config:
+  an Elasticsearch `_mapping` or `_field_caps` response, a Splunk
+  `| fieldsummary` export (CSV or JSON), or one field per line. A rule in scope
+  is `DEAD` when every way it can fire needs a field the list does not carry,
+  a claim about the indexed data; each names the missing field and every name
+  tried. Names match case-insensitively, by final dotted segment, and through
+  built-in ECS and Splunk CIM names; `--siem-field-map FILE` adds more. Works
+  with `--json`, `--diff`, `--navigator` and `--ci`.
+- **`check_feasibility` takes `sensor: siem`** in `opseclint-mcp`, with
+  `siem_scope` and an optional `siem_field_map`.
+- **`opseclint_core::feasibility::siem`.** The same as a library module.
+
 ## [1.10.0] - 2026-12-21
 
 Regression tests for a Sigma ruleset: say which command lines each rule must

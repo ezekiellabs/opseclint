@@ -1,0 +1,104 @@
+{
+  ".ds-logs-windows.sysmon_operational-default-2026.12.01-000001": {
+    "mappings": {
+      "properties": {
+        "@timestamp": {
+          "type": "keyword"
+        },
+        "event": {
+          "properties": {
+            "code": {
+              "type": "keyword"
+            }
+          }
+        },
+        "host": {
+          "properties": {
+            "name": {
+              "type": "keyword"
+            }
+          }
+        },
+        "process": {
+          "properties": {
+            "executable": {
+              "type": "keyword"
+            },
+            "command_line": {
+              "type": "keyword"
+            },
+            "parent": {
+              "properties": {
+                "executable": {
+                  "type": "keyword"
+                },
+                "command_line": {
+                  "type": "keyword"
+                },
+                "pid": {
+                  "type": "keyword"
+                }
+              }
+            },
+            "pe": {
+              "properties": {
+                "original_file_name": {
+                  "type": "keyword"
+                }
+              }
+            },
+            "working_directory": {
+              "type": "keyword"
+            },
+            "pid": {
+              "type": "keyword"
+            },
+            "hash": {
+              "properties": {
+                "sha256": {
+                  "type": "keyword"
+                }
+              }
+            }
+          }
+        },
+        "user": {
+          "properties": {
+            "name": {
+              "type": "keyword"
+            }
+          }
+        },
+        "winlog": {
+          "properties": {
+            "event_data": {
+              "properties": {
+                "IntegrityLevel": {
+                  "type": "keyword"
+                },
+                "Company": {
+                  "type": "keyword"
+                },
+                "Description": {
+                  "type": "keyword"
+                },
+                "Product": {
+                  "type": "keyword"
+                },
+                "FileVersion": {
+                  "type": "keyword"
+                },
+                "LogonId": {
+                  "type": "keyword"
+                },
+                "ParentUser": {
+                  "type": "keyword"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

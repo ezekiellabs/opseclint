@@ -247,6 +247,44 @@ release pipeline. It splits out only if people reach for it on its own.
   (`tests/fixtures/feasibility/`): no rules must leave some dead and none live,
   and an execve rule must bring some to life.
 
+## SIEM field lists
+
+`--siem-fields PATH --siem-scope SCOPE` (`opseclint_core::feasibility::siem`)
+answers the same question without a sensor config: given the fields a SIEM has
+indexed, which rules can never match there?
+
+- **Input.** An Elasticsearch `_mapping` (every `properties` and `runtime`
+  object, flattened, multi-fields included) or `_field_caps` response; a Splunk
+  `| fieldsummary` export as CSV (the `field` column), `output_mode=json` lines,
+  or a `results` document; or one field per line, `#` comments allowed.
+- **Scope.** The caller says which rules a list describes
+  (`windows/process_creation`, `linux`, `windows/*/security`); one product per
+  run, because the ruleset is loaded per product. Rules outside it are
+  `NOT-ANALYZED`.
+- **Verdict.** Per AND-group, every clause must name a field the list carries,
+  unless the clause can match without one (`null`, `''`, `|exists: false`,
+  tracked as `absent_ok` from the raw YAML, since `null` inside a value list is
+  otherwise dropped by parsing). A missing field makes the group `Never`; the
+  same two Kleene passes as auditd and Sysmon decide the rule, so a missing
+  field under `not` cannot kill it. Keyword searches need only that some
+  record exists. There is no filtered collection here, so nothing is
+  `UNKNOWN`.
+- **Why `DEAD` is allowed.** The earlier plan was never to yield `DEAD`,
+  because search-time extraction and dynamic mapping mean a field can exist
+  without appearing in some index-time list. The inputs chosen avoid that: an
+  Elastic mapping gains a field when a document carrying it is indexed, runtime
+  fields are listed, and `fieldsummary` runs a search, so its fields are
+  search-time fields over its window. `DEAD` is therefore stated as "never seen
+  in the data the list came from", and the report says so.
+- **Names.** Compared case-insensitively, whole or by last dotted segment, and
+  through a table of ECS and Splunk CIM names (`ALIASES` in `siem.rs`), plus
+  `--siem-field-map`. Aliases only widen matches. The one false `DEAD` left is a
+  rename nothing here knows, which is why every reason names the field and the
+  names tried.
+- **Pinned SigmaHQ, `windows/process_creation`:** a list of only `Image` and
+  `CommandLine` leaves 242 of 1,183 dead (173 for `ParentImage`); an
+  ECS-mapped Sysmon process index (`tests/fixtures/feasibility/`) leaves none.
+
 ## Next
 
 1. ~~A per-category declaration of how process creation is collected, so Linux
@@ -256,9 +294,9 @@ release pipeline. It splits out only if people reach for it on its own.
 2. Record-level field carriage: `a1` exists only on `EXECVE` and `SYSCALL`, so
    a rule keyed on it with no `type` could be narrowed, and today reads
    `UNKNOWN` on a config with no rules.
-3. An index field dump as a sensor-agnostic input. It never yields `DEAD`:
-   search-time extraction and dynamic mappings mean a field can exist without
-   appearing in a mapping.
+3. ~~An index field dump as a sensor-agnostic input.~~ Done:
+   `--siem-fields` (see "SIEM field lists" below). This note used to say it
+   would never yield `DEAD`; it does, as a claim about the indexed data.
 4. ESF, deprioritized: 67 of SigmaHQ's 69 macOS rules are
    `process_creation`, so a subscription list would move little. For Sysmon:
    a way to say Security 4688 / 4657 are also collected, and a merge of
