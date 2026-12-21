@@ -10,18 +10,18 @@ class Opseclint < Formula
   on_macos do
     on_arm do
       url "https://github.com/ezekiellabs/opseclint/releases/download/v#{version}/opseclint-v#{version}-aarch64-apple-darwin.tar.gz"
-      sha256 "00ba89b420af0d2a3c9cf201b711551bfdba5f7b7bfac357e78cbfe597e82a7c"
+      sha256 "8d359b016111add75530173c7c13c25fd198816ce93908ffb4c10d5e849aacd7"
     end
     on_intel do
       url "https://github.com/ezekiellabs/opseclint/releases/download/v#{version}/opseclint-v#{version}-x86_64-apple-darwin.tar.gz"
-      sha256 "95954debb44fca7bf5370dc897043b6a161bfb411a34e7c2701fee4ae15ba030"
+      sha256 "866ce2e3ac0c97a7c58b5b3c9b644b77ab6d53c8f32865570e7a7931874ec2fe"
     end
   end
 
   on_linux do
     on_intel do
       url "https://github.com/ezekiellabs/opseclint/releases/download/v#{version}/opseclint-v#{version}-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "89b3fb2dd774d3d1855b42245d1e1fff77780841b26cf346216d24d235f29fcd"
+      sha256 "b9f7d0556c08a7f290fb0bb26e8732f920c8622b58602e4cbdc6fe64e3b60390"
     end
   end
 
