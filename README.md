@@ -624,9 +624,10 @@ are `NOT-ANALYZED`, because a Sysmon index's fields say nothing about
 PowerShell rules.
 
 A rule is `DEAD` when every way it can fire needs a field that is not in the
-list. That is a claim about the data the list came from: an Elastic mapping
-only gains a field once a document carries it, and `fieldsummary` covers
-search-time extractions over the window you searched. A `null`, empty or
+list. That is a claim about the data the list came from; `fieldsummary` covers
+search-time extractions over the window you searched. `LIVE` only means the
+fields are listed: an Elastic mapping or index template can declare a field no
+document has carried. A `null`, empty or
 `|exists: false` match needs no field, and a field under a `not` never kills a
 rule. Field names compare case-insensitively, whole or by final dotted segment
 (`winlog.event_data.Image` carries `Image`), and through built-in ECS and
