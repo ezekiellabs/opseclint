@@ -26,6 +26,8 @@ pub(super) enum Lit {
         field: String,
         modifiers: Vec<String>,
         values: Vec<String>,
+        /// `null` among the values, which an empty string is not.
+        null: bool,
         absent_ok: bool,
     },
     /// None of a search's alternatives match (`not filter`). Carries the
@@ -38,14 +40,14 @@ pub(super) type Term = Vec<Lit>;
 
 fn clause_lits(c: &ClauseDesc) -> Vec<Lit> {
     let opaque = || {
-        let mut modifiers = c.modifiers.clone();
-        modifiers.sort();
         let mut values = c.values.clone();
         values.sort();
         vec![Lit::Opaque {
             field: c.field.clone(),
-            modifiers,
+            // In the order written: transforms do not commute.
+            modifiers: c.modifiers.clone(),
             values,
+            null: c.has_null,
             absent_ok: c.absent_ok,
         }]
     };
@@ -126,6 +128,10 @@ pub(super) fn terms(rule: &DetectionRule) -> Option<Vec<Term>> {
         for (name, positive) in conj {
             let (_, search) = searches.iter().find(|(n, _)| *n == name)?;
             if positive {
+                // Before building the product, not after: it can be huge.
+                if acc.len().saturating_mul(search.len()) + out.len() > MAX_TERMS {
+                    return None;
+                }
                 acc = acc
                     .iter()
                     .flat_map(|t| {

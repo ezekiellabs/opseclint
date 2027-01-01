@@ -347,6 +347,9 @@ struct FieldMatch {
     /// `|exists: false`. Read by feasibility checks that know which fields a
     /// data source carries; the matcher itself does not use it.
     absent_ok: bool,
+    /// A `null` among the values, which `values` drops. Read only by the
+    /// linter, which parses rules afresh, so the cached form leaves it out.
+    has_null: bool,
 }
 
 /// The cached form of a [`FieldMatch`]: the source key and the raw values,
@@ -620,6 +623,7 @@ fn lower(key: &str, values: Vec<String>) -> FieldMatch {
         unsupported_mods,
         null_values,
         absent_ok: false,
+        has_null: false,
     }
 }
 
@@ -637,6 +641,7 @@ fn parse_field_match(key: &str, val: &Value) -> FieldMatch {
         && f.values.iter().any(|v| v.eq_ignore_ascii_case("false"));
     f.absent_ok =
         f.null_values || has_null || exists_false || f.values.iter().any(|v| v.is_empty());
+    f.has_null = has_null;
     f
 }
 
@@ -1601,6 +1606,8 @@ pub(crate) struct ClauseDesc {
     pub all: bool,
     /// `field: null` — the rule asserts the field is absent.
     pub null: bool,
+    /// `null` is among the values, alone or beside others.
+    pub has_null: bool,
     /// A record without the field can satisfy the clause: `null` among the
     /// values, an empty value, or `|exists: false`.
     pub absent_ok: bool,
@@ -1625,6 +1632,7 @@ fn clause_desc(f: &FieldMatch) -> ClauseDesc {
         values: f.values.clone(),
         all: f.all,
         null: f.null_values,
+        has_null: f.has_null,
         absent_ok: f.absent_ok,
         evaluable: f.supported(),
     }

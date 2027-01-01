@@ -369,7 +369,22 @@
     "RuleName",
     "TerminalSessionId",
     "User",
-    "UtcTime"
+    "UtcTime",
+    "a0",
+    "a1",
+    "a2",
+    "a3",
+    "a4",
+    "a5",
+    "a6",
+    "a7",
+    "a8",
+    "a9",
+    "comm",
+    "exe",
+    "key",
+    "name",
+    "tty"
   ],
   "linux/_common": [
     "Channel",
@@ -402,7 +417,10 @@
     "RuleName",
     "TerminalSessionId",
     "User",
-    "UtcTime"
+    "UtcTime",
+    "is_platform_binary",
+    "signing_id",
+    "team_id"
   ],
   "macos/_common": [
     "Channel",

@@ -324,3 +324,71 @@ fn check_names_round_trip() {
         assert_eq!(Check::parse(c.name()), Some(c));
     }
 }
+
+#[test]
+fn macos_signing_fields_are_known() {
+    let text = include_str!(
+        "../../../../tests/fixtures/sigma-observed-macos-signing/macos_non_platform_curl.yml"
+    );
+    let mut rules = Rules::default();
+    rules.add_text("curl", text);
+    assert_eq!(run(&rules, &[]).summary.errors, 0);
+}
+
+#[test]
+fn the_order_of_transforms_matters() {
+    let d = |filter: &str| {
+        format!(
+            "a:\n  CommandLine|windash|base64offset|contains: '-enc'\nf:\n  CommandLine|{filter}|contains: '-enc'\ncondition: a and not f"
+        )
+    };
+    assert_eq!(only(&d("windash|base64offset")), [Check::NeverFires]);
+    assert_eq!(only(&d("base64offset|windash")), []);
+}
+
+#[test]
+fn null_is_not_an_empty_string() {
+    let d = "a:\n  User: ['', null]\nf:\n  User: ''\ncondition: a and not f";
+    assert_eq!(only(d), []);
+}
+
+#[test]
+fn a_huge_product_is_refused_before_it_is_built() {
+    let search = |n: &str| {
+        let maps: String = (0..20_000)
+            .map(|i| format!("  - Image: '{n}{i}'\n"))
+            .collect();
+        format!("{n}:\n{maps}")
+    };
+    let few: String = (0..200).map(|i| format!("  - User: 'u{i}'\n")).collect();
+    let d = format!("few:\n{few}{}condition: few and b", search("b"));
+    assert_eq!(lint(&[win("r", &d)]).summary.not_analyzed, 1);
+}
+
+#[test]
+fn existence_alone_is_broad() {
+    let d = |v: &str| format!("a:\n  CommandLine|exists: {v}\ncondition: a");
+    assert_eq!(only(&d("true")), [Check::Broad]);
+    assert_eq!(only(&d("false")), []);
+}
+
+#[test]
+fn a_category_and_a_service_of_one_name_are_different_sources() {
+    let d = "a:\n  Action: 'drop'\ncondition: a";
+    let by = |k: &str| {
+        rule(
+            k,
+            "medium",
+            &format!("{{product: windows, {k}: firewall}}"),
+            d,
+        )
+    };
+    assert_eq!(checks(&[by("category"), by("service")]), []);
+}
+
+#[test]
+fn auditd_names_are_known_on_linux_process_creation() {
+    let d = "a:\n  exe|endswith: '/curl'\n  a1: '-o'\ncondition: a";
+    let source = "{product: linux, category: process_creation}";
+    assert_eq!(checks(&[rule("r", "medium", source, d)]), []);
+}

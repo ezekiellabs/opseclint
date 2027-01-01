@@ -474,12 +474,20 @@ fn inert_filters<'t>(terms: &'t [Term], known: &HashSet<String>) -> BTreeSet<(&'
 fn selects_everything(t: &Term) -> bool {
     t.iter().all(|l| match l {
         Lit::Not { .. } => true,
-        Lit::Opaque { .. } => false,
+        Lit::Opaque {
+            modifiers, values, ..
+        } => {
+            matches!(modifiers.as_slice(), [m] if m == "exists")
+                && matches!(values.as_slice(), [v] if v.eq_ignore_ascii_case("true"))
+        }
         Lit::Field { any, .. } | Lit::Text { any } => any
             .iter()
             .any(|p| p.matches_anything() || p.is_one_common_char()),
     })
 }
+
+/// A log source's product, category and service.
+type SourceKey<'a> = (&'a str, &'a str, &'a str);
 
 /// Lint `rules`, leaving out the checks in `skip`.
 pub fn run(rules: &Rules, skip: &[Check]) -> Run {
@@ -491,7 +499,7 @@ pub fn run(rules: &Rules, skip: &[Check]) -> Run {
     let mut findings = Vec::new();
     let mut not_analyzed = Vec::new();
     // Rules to compare with each other, by log source.
-    let mut comparable: BTreeMap<String, Vec<(&Rule, Vec<Term>)>> = BTreeMap::new();
+    let mut comparable: BTreeMap<SourceKey, Vec<(&Rule, Vec<Term>)>> = BTreeMap::new();
 
     for r in &rules.rules {
         let mut report = |check, message| findings.push(finding(r, check, message, None));
@@ -563,7 +571,13 @@ pub fn run(rules: &Rules, skip: &[Check]) -> Run {
         }
         let alive = alive.into_iter().map(|(t, _)| t.clone()).collect();
         comparable
-            .entry(r.logsource.label())
+            // Not the label, which reads the same for a category and a
+            // service of one name.
+            .entry((
+                r.logsource.product.as_str(),
+                r.logsource.category.as_str(),
+                r.logsource.service.as_str(),
+            ))
             .or_default()
             .push((r, alive));
     }
