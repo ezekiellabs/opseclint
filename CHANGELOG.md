@@ -6,6 +6,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.11.0] - 2027-01-01
+
+Detection feasibility against what a SIEM has indexed: give opseclint a Splunk
+or Elasticsearch field list, and it names the Sigma rules that list leaves
+unable to fire.
+
 ### Added
 
 - **`--feasibility --siem-fields PATH --siem-scope SCOPE`.** Detection
@@ -31,6 +37,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   roadmap's `sigmalint`, shipped as a flag; it complements `sigma check`
   rather than replacing it. See `docs/design/lint.md`.
 - **`opseclint_core::lint`.** The same as a library module.
+
+### Changed
+
+- Dependencies: `rmcp` 3.17.0, `tokio` 1.55.1.
 
 ## [1.10.0] - 2026-12-21
 
@@ -1195,7 +1205,8 @@ tag. Existing output is unchanged; `--feasibility --json` only gains a field.
 - Human / JSON / SARIF output; a `--ci` gate; `--sigma` enrichment from a real
   SigmaHQ checkout with an on-disk cache; a `--platform` selector.
 
-[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.10.0...HEAD
+[Unreleased]: https://github.com/ezekiellabs/opseclint/compare/v1.11.0...HEAD
+[1.11.0]: https://github.com/ezekiellabs/opseclint/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/ezekiellabs/opseclint/compare/v1.9.0...v1.10.0
 [1.9.0]: https://github.com/ezekiellabs/opseclint/compare/v1.8.1...v1.9.0
 [1.8.1]: https://github.com/ezekiellabs/opseclint/compare/v1.8.0...v1.8.1
