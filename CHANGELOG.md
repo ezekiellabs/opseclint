@@ -8,6 +8,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Published Ezekiel Index results.** `index/results/YYYY-MM/` holds each
+  published month's full `index.json` and `INDEX.md`, starting with 2027-01
+  (SigmaHQ `86223ef`). Re-run one with `scripts/ezekiel-index.sh --from`.
 - **`--lint PATH`.** Static analysis of Sigma rules by what their logic can
   match, across a whole ruleset: rules and branches that can never fire,
   exclusions that never exclude anything, near-unconditional matches, and

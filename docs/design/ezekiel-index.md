@@ -115,3 +115,8 @@ the result as a build artifact. It publishes nothing. An index that grades
 other people's work earns trust only if the code and inputs travel with every
 number, so a published result is always the full `index.json`, never a
 percentage on its own.
+
+A result that is published is committed under
+[`index/results/YYYY-MM/`](../../index/results) as its `index.json` and
+`INDEX.md`, so every published number has a permanent, diffable source and the
+next month's result can be compared against it.
