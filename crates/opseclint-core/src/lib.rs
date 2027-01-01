@@ -63,6 +63,7 @@ pub mod edr;
 pub mod explain;
 pub mod feasibility;
 pub mod kb;
+pub mod lint;
 pub mod matcher;
 pub mod model;
 pub mod parser;

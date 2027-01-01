@@ -173,6 +173,7 @@ opseclint script.sh --sigma ./sigma # enrich with a real SigmaHQ checkout
 opseclint script.sh --check-rule r.yml    # does this Sigma rule fire on each line?
 opseclint --explain r.yml                 # how can this rule fire, and what benign lines does it hit?
 opseclint --regression --sigma ./sigma --cases tests/   # regression-test a ruleset against labeled command lines
+opseclint --lint ./rules            # Sigma rules that can never fire, duplicate each other, or match almost anything
 opseclint script.sh --sigma ./sigma --coverage-gaps   # which actions no rule catches
 opseclint script.sh --scaffold       # starter Sigma rule(s) per action (YAML)
 opseclint --sigma ./sigma --verify-detections --platform windows   # do the KB's Sigma claims fire?
@@ -435,6 +436,60 @@ opseclint --regression --sigma rules --cases tests/ --baseline base.json --ci
 
 Each command on a compound line is evaluated with the whole line as its
 `CommandLine`, as everywhere else here, so write one command per case line.
+
+### Lint a ruleset (`--lint`)
+
+`--lint` reads Sigma rules and nothing else, and asks what their logic can
+match. It works on the condition rather than the metadata, and compares rules
+with each other across the whole ruleset.
+
+```console
+$ opseclint --lint tests/fixtures/lint
+opseclint · lint
+────────────────────────────────────────────────────────────
+ 2 rules linted
+ 2 error  0 warning  0 info
+
+ never-fires (2)
+   Filter excludes everything it selects
+     can never fire: `filter` excludes everything it selects
+     broken.yml
+   Process rule keyed on a script-block field
+     can never fire: it needs `ScriptBlockText`, which windows/process_creation never carries
+     broken.yml
+
+ No finding is not proof a rule works. `sigma check` covers metadata and style.
+```
+
+| Check | Severity | What it means |
+| --- | --- | --- |
+| `never-fires` | error | No way the rule can fire is satisfiable: it needs a field its log source never carries, its own filter excludes everything it selects, or one field would need two values at once |
+| `unknown-modifier` | error | A modifier the Sigma specification does not define |
+| `dead-branch` | warning | As `never-fires`, for one way the rule can fire; the others still work |
+| `inert-filter` | warning | An exclusion on a field the log source never carries, so it never excludes anything |
+| `broad` | warning | One way to fire requires next to nothing of the record |
+| `duplicate` | warning | Another rule on the same log source matches exactly the same records, however it is written |
+| `old-syntax` | warning | An aggregation in the condition, or `timeframe`: replaced by correlation rules |
+| `revoked-technique` | warning | A tag naming an ATT&CK technique id that has been revoked |
+| `no-technique` | info | No ATT&CK technique tag |
+| `covered` | info | Another rule, at the same level or higher, already matches everything this one does |
+
+`--ci` exits `1` on errors only. `--lint-skip covered,no-technique` leaves
+checks out, and `--json` gives every finding (text shows the first 20 of each).
+
+**Silence is not a clean bill of health.** Each logic finding is a proof over
+the rule's patterns, so a regex or an unmodeled modifier is only ever equal to
+itself, and the report counts the rules it could not analyze and the log
+sources whose fields it does not know. Field lists cover Sysmon's Windows
+categories, PowerShell, and Linux and macOS `process_creation`. They say what
+*any* known sensor emits; for what yours collects, use
+[`--feasibility`](#detection-feasibility---feasibility).
+
+**Run it beside `sigma check`, not instead.** pySigma's validators and
+SigmaHQ's cover metadata, naming, tags and field taxonomy far more fully. This
+adds what the condition can match. On the pinned SigmaHQ `rules` directory
+(3,141 rules, about a second) it finds no errors, one unreachable branch, and
+30 rules another rule already covers.
 
 ### Coverage gaps (`--coverage-gaps`)
 
@@ -871,6 +926,7 @@ opseclint examples/macos-postex.sh    --platform macos-es        # keychain, Gat
 - `--coverage-gaps`: flag actions whose techniques have rules but where none fire
 - Explain a rule: the ways a Sigma rule can fire, with a confirmed example command for each where one can be built, and what it hits in a benign corpus (built-in or your own), via `--explain`
 - Regression tests for a ruleset: labeled `match:` / `nomatch:` command lines per rule, the benign corpus, and the knowledge base's attack commands, gated in CI or against a saved baseline, via `--regression`
+- [Lint for Sigma rules](docs/design/lint.md): rules that can never fire, filters that do nothing, near-unconditional matches, and rules another rule duplicates or covers, via `--lint`
 - [Detection feasibility](docs/design/detection-feasibility.md): which Sigma rules can never fire given a host's auditd or Sysmon config, or a SIEM's indexed fields, via `--feasibility`
 - macOS/Endpoint Security KB at breadth parity with Linux/Windows (66 entries)
 - Sigma's auditd rules answered with auditd's own records: `SYSCALL`, `EXECVE`

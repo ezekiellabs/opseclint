@@ -1183,7 +1183,7 @@ const WINDASHES: [char; 5] = ['-', '/', '\u{2013}', '\u{2014}', '\u{2015}'];
 /// Wildcard segments need no special handling: a dash following `*` has a
 /// non-word predecessor here just as it has no predecessor in a per-segment
 /// substitution, so both agree.
-fn windash_variants(value: &str) -> Vec<String> {
+pub(crate) fn windash_variants(value: &str) -> Vec<String> {
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     let mut sites = Vec::new();
     let mut prev: Option<char> = None;
@@ -1601,6 +1601,9 @@ pub(crate) struct ClauseDesc {
     pub all: bool,
     /// `field: null` — the rule asserts the field is absent.
     pub null: bool,
+    /// A record without the field can satisfy the clause: `null` among the
+    /// values, an empty value, or `|exists: false`.
+    pub absent_ok: bool,
     /// Whether the evaluator can decide this clause at all: false for a
     /// modifier it does not implement or a pattern it cannot compile.
     pub evaluable: bool,
@@ -1622,6 +1625,7 @@ fn clause_desc(f: &FieldMatch) -> ClauseDesc {
         values: f.values.clone(),
         all: f.all,
         null: f.null_values,
+        absent_ok: f.absent_ok,
         evaluable: f.supported(),
     }
 }

@@ -20,6 +20,17 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **`check_feasibility` takes `sensor: siem`** in `opseclint-mcp`, with
   `siem_scope` and an optional `siem_field_map`.
 - **`opseclint_core::feasibility::siem`.** The same as a library module.
+- **`--lint PATH`.** Static analysis of Sigma rules by what their logic can
+  match, across a whole ruleset: rules and branches that can never fire,
+  exclusions that never exclude anything, near-unconditional matches, and
+  rules that duplicate or are covered by another, plus pre-correlation syntax,
+  unknown modifiers, and missing or revoked ATT&CK technique tags. Logic
+  findings are proofs over the rule's patterns; what could not be analyzed is
+  counted. `--lint-skip CHECKS` leaves checks out, `--json` is supported, and
+  `--ci` exits `1` on a rule that can never fire or an unknown modifier. The
+  roadmap's `sigmalint`, shipped as a flag; it complements `sigma check`
+  rather than replacing it. See `docs/design/lint.md`.
+- **`opseclint_core::lint`.** The same as a library module.
 
 ## [1.10.0] - 2026-12-21
 
