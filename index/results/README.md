@@ -11,7 +11,9 @@ $ scripts/ezekiel-index.sh --from index/results/2027-01/index.json --out rerun
 ```
 
 The raw per-rule `--feasibility --json` reports are not committed (several MB
-a month); `--from` regenerates them byte for byte.
+a month). `--from` regenerates them with the same verdicts, but not byte for
+byte: they record the absolute paths of each run's temporary config files.
+`index.json` itself regenerates identically apart from its `generated` time.
 
 | Month | SigmaHQ | Run |
 | --- | --- | --- |

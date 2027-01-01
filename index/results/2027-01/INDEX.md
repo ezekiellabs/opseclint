@@ -11,12 +11,14 @@ Generated 2027-01-01T16:01:51Z by opseclint 1.11.0. Methodology:
 
 The range runs from techniques with a LIVE rule (the floor) to those with a
 LIVE or UNKNOWN rule (the ceiling). DARK techniques have rules and the config
-provably feeds none of them.
+provably feeds none of them. UNASSESSED techniques have no rule this sensor
+feeds: SigmaHQ has none, or only rules for log sources the config does not
+describe.
 
 - **Linux**: 356 ATT&CK techniques and sub-techniques; SigmaHQ tags rules with 90 of them.
 - **Windows**: 479 ATT&CK techniques and sub-techniques; SigmaHQ tags rules with 290 of them.
 
-| Config | Sensor | Detectable | Live | Unknown | Dark | No rule | Dead rules |
+| Config | Sensor | Detectable | Live | Unknown | Dark | Unassessed | Dead rules |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | SwiftOnSecurity/sysmon-config | sysmon | **49.7%** – 54.9% | 238 | 25 | 3 | 213 | 129 of 1879 |
 | Neo23x0/sysmon-config | sysmon | **49.7%** – 55.5% | 238 | 28 | 0 | 213 | 9 of 1879 |
