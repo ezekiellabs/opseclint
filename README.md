@@ -692,7 +692,8 @@ ATT&CK technique instead of per rule: how much of ATT&CK has a rule that can
 fire on what each config collects. Each result records every input revision,
 so `--from index.json` reproduces it exactly. The
 [methodology](docs/design/ezekiel-index.md) covers what is counted, why the
-result is a range, and what it is not.
+result is a range, and what it is not. Published results live in
+[`index/results/`](index/results).
 
 ```console
 $ cargo build --release
