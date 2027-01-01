@@ -6,6 +6,20 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`--lint PATH`.** Static analysis of Sigma rules by what their logic can
+  match, across a whole ruleset: rules and branches that can never fire,
+  exclusions that never exclude anything, near-unconditional matches, and
+  rules that duplicate or are covered by another, plus pre-correlation syntax,
+  unknown modifiers, and missing or revoked ATT&CK technique tags. Logic
+  findings are proofs over the rule's patterns; what could not be analyzed is
+  counted. `--lint-skip CHECKS` leaves checks out, `--json` is supported, and
+  `--ci` exits `1` on a rule that can never fire or an unknown modifier. The
+  roadmap's `sigmalint`, shipped as a flag; it complements `sigma check`
+  rather than replacing it. See `docs/design/lint.md`.
+- **`opseclint_core::lint`.** The same as a library module.
+
 ## [1.11.0] - 2027-01-01
 
 Detection feasibility against what a SIEM has indexed: give opseclint a Splunk

@@ -305,6 +305,22 @@ jobs:
           fi
           test "$(jq '.stopped_firing | length' reg-delta.json)" -gt 0
 
+      - name: Lint the pinned SigmaHQ ruleset
+        run: |
+          set -euo pipefail
+          # Maintained rules carry no errors, so --ci passes on them...
+          ./target/release/opseclint --lint sigma-rules/rules --ci --json > lint.json
+          jq '.summary' lint.json
+          test "$(jq '.summary.rules' lint.json)" -gt 2500
+          test "$(jq '.summary.not_analyzed' lint.json)" -lt 50
+          # ...and the one branch known to be unreachable is still found.
+          jq -e '[.findings[] | select(.check == "dead-branch") | .path] | any(endswith("proc_creation_win_cmd_path_traversal.yml"))' lint.json
+          # Two rules that can never fire fail the gate, with exactly exit 1.
+          rc=0
+          ./target/release/opseclint --lint tests/fixtures/lint --ci --json > broken.json || rc=$?
+          test "$rc" -eq 1
+          test "$(jq '.summary.by_check["never-fires"]' broken.json)" -eq 2
+
   verify-detections:
     name: verify detections
     runs-on: ubuntu-latest

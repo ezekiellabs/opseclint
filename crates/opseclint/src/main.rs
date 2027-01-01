@@ -16,6 +16,7 @@ mod diff;
 mod explain;
 mod feasibility;
 mod feasibility_diff;
+mod lint;
 mod navigator;
 mod regression;
 mod report;
@@ -221,6 +222,35 @@ struct Cli {
         help_heading = "Modes"
     )]
     baseline: Option<String>,
+
+    /// Lint the Sigma rules at PATH (a file, or a directory, recursive) by what
+    /// their logic can match: rules and branches that can never fire, filters
+    /// that never exclude anything, near-unconditional matches, rules that
+    /// duplicate or are covered by another, plus old syntax, unknown modifiers
+    /// and missing or revoked ATT&CK tags. Complements `sigma check`. Honors
+    /// --json; with --ci, fails on any finding of severity error.
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with_all = [
+            "command", "path", "telemetry", "check_rule", "coverage_gaps", "scaffold",
+            "verify_detections", "feasibility", "diff", "sarif", "navigator", "explain",
+            "regression", "sigma",
+        ],
+        help_heading = "Modes"
+    )]
+    lint: Option<String>,
+
+    /// With --lint: checks to leave out, comma-separated (e.g.
+    /// `covered,no-technique`).
+    #[arg(
+        long,
+        value_name = "CHECKS",
+        value_delimiter = ',',
+        requires = "lint",
+        help_heading = "Modes"
+    )]
+    lint_skip: Vec<String>,
 
     /// Report coverage gaps: actions whose techniques have rules in --sigma but
     /// where none actually fire. Requires --sigma. Honors --json and --diff.
@@ -495,6 +525,50 @@ fn run_explain(cli: &Cli, rule_path: &str) -> ExitCode {
     if cli.ci && fps > 0 {
         if !cli.json {
             eprintln!("\nopseclint: CI gate failed — the rule fires on {fps} benign line(s)");
+        }
+        return ExitCode::from(1);
+    }
+    ExitCode::SUCCESS
+}
+
+/// `--lint`: static analysis of the rules at `path`.
+fn run_lint(cli: &Cli, path: &str) -> ExitCode {
+    use opseclint_core::lint as core;
+    let mut skip = Vec::new();
+    for name in &cli.lint_skip {
+        match core::Check::parse(name) {
+            Some(c) => skip.push(c),
+            None => {
+                eprintln!(
+                    "opseclint: unknown check '{name}' in --lint-skip (one of: {})",
+                    core::Check::ALL.map(core::Check::name).join(", ")
+                );
+                return ExitCode::from(2);
+            }
+        }
+    }
+    let rules = match core::Rules::load(std::path::Path::new(path)) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("opseclint: could not read rules at '{path}': {e}");
+            return ExitCode::from(2);
+        }
+    };
+    if rules.is_empty() {
+        eprintln!("opseclint: no Sigma detection rules at '{path}'");
+        return ExitCode::from(2);
+    }
+    let run = core::run(&rules, &skip);
+    if cli.json {
+        println!("{}", lint::render_json(&run));
+    } else {
+        let color = !cli.no_color && std::io::stdout().is_terminal();
+        print!("{}", lint::render(&run, color));
+    }
+    let n = run.summary.errors;
+    if cli.ci && n > 0 {
+        if !cli.json {
+            eprintln!("\nopseclint: CI gate failed — {n} lint error(s)");
         }
         return ExitCode::from(1);
     }
@@ -1010,6 +1084,11 @@ fn main() -> ExitCode {
     // --regression reads a ruleset and case files; no command input.
     if cli.regression {
         return run_regression(&cli);
+    }
+
+    // --lint reads rules only.
+    if let Some(path) = &cli.lint {
+        return run_lint(&cli, path);
     }
 
     // --explain reads one rule file; its corpora are built in (or --benign).
