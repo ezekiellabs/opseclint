@@ -6,7 +6,7 @@
     "architecture": {
         "64bit": {
             "url": "https://github.com/ezekiellabs/opseclint/releases/download/v1.11.0/opseclint-v1.11.0-x86_64-pc-windows-msvc.zip",
-            "hash": "0270639400c722f698d9fedcf2f92a8d5436664c84607833e47d97eaa155a968",
+            "hash": "4a0b7621cdcefe9d93ee850ca5471144c3eaf73c9ae0091e43f19a76e1d11630",
             "extract_dir": "opseclint-v1.11.0-x86_64-pc-windows-msvc"
         }
     },
